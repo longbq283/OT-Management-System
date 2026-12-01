@@ -50,12 +50,16 @@ Deno.serve(async request => {
 
   const bearer = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "");
   if (!bearer) return fail(401, "OT_INVITE_AUTH");
-  if (input.operation !== "create" || typeof input.fullName !== "string" || typeof input.employeeCode !== "string"
+  const multiple = input.operation === "create_with_projects";
+  if ((!multiple && input.operation !== "create") || typeof input.fullName !== "string" || typeof input.employeeCode !== "string"
     || (input.unit != null && typeof input.unit !== "string")) return fail(400, "OT_INVALID");
   const project = input.project ?? null;
+  const projects = input.projects;
   const fullName = input.fullName.trim();
   const unit = input.unit?.trim() ?? "";
-  if (project !== null && (typeof project !== "string" || !uuid.test(project))) return fail(400, "OT_INVALID");
+  if (multiple) {
+    if (!Array.isArray(projects) || projects.some(id => typeof id !== "string" || !uuid.test(id))) return fail(400, "OT_INVALID");
+  } else if (project !== null && (typeof project !== "string" || !uuid.test(project))) return fail(400, "OT_INVALID");
   if (!fullName || fullName.length > 200 || !/^[0-9]{8}$/.test(input.employeeCode) || unit.length > 250) return fail(400, "OT_INVALID");
 
   const caller = createClient(url, anonKey, {
@@ -65,10 +69,13 @@ Deno.serve(async request => {
   const { data: identity, error: identityError } = await caller.auth.getUser(bearer[1]);
   if (identityError || !identity.user) return fail(401, "OT_INVITE_AUTH");
 
-  const { data: reservation, error: reserveError } = await caller.rpc("ot_reserve_provisioned_account", {
+  const reserve = multiple ? "ot_reserve_provisioned_account_many" : "ot_reserve_provisioned_account";
+  const { data: reservation, error: reserveError } = await caller.rpc(reserve, {
     p_email: email, p_name: fullName, p_employee_code: input.employeeCode,
-    p_unit: unit, p_project: project, p_password: password,
+    p_unit: unit, p_password: password,
+    ...(multiple ? { p_projects: projects } : { p_project: project }),
   });
+  if (multiple && reserveError?.code === "PGRST202") return fail(503, "OT_PROVISION_PROJECT_MIGRATION");
   if (reserveError) return databaseError(reserveError);
   let userId = reservation.user_id;
   if (!userId) {

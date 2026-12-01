@@ -59,10 +59,11 @@ async function routeRequest(route) {
   if (endpoint.endsWith('/ot-provision-user')) {
     if (fields.operation === 'check') return send({ requiresChange:firstPasswordPending &&
       fields.email === provisioned.email && fields.password === '123456' });
-    assert.equal(fields.operation,'create');
-    assert.ok(actor === admin || projectAdmins.some(grant => grant.active && grant.user_id === actor?.id && grant.project_id === fields.project));
-    if (fields.email === provisioned.email && fields.project) {
-      memberships.push({project_id:fields.project,user_id:provisioned.id,active:true});
+    assert.equal(fields.operation,'create_with_projects');
+    assert.ok(actor === admin || fields.projects.length && fields.projects.every(id =>
+      projectAdmins.some(grant => grant.active && grant.user_id === actor?.id && grant.project_id === id)));
+    if (fields.email === provisioned.email) for (const id of fields.projects) {
+      memberships.push({project_id:id,user_id:provisioned.id,active:true});
     }
     provisionCalls.push(fields);
     return send({ created:true });
@@ -182,7 +183,7 @@ async function routeRequest(route) {
   if (endpoint.endsWith('/ot_list_project_members')) {
     assert.ok(manages(fields.p_project));
     return send(memberships.filter(row => row.project_id === fields.p_project && row.active).map(row => {
-      const person = [account, admin, invited, joined].find(item => item.id === row.user_id);
+      const person = [account, admin, invited, joined, provisioned].find(item => item.id === row.user_id);
       return { user_id: row.user_id, employee_code: person.employee_code, full_name: person.full_name, status: person.status };
     }));
   }
@@ -402,13 +403,20 @@ async function run() {
     await operator.locator('#user-invitation [name=code]').fill('456');
     assert.equal(await operator.locator('#user-invitation [name=password]').inputValue(),'123456');
     assert.equal(await operator.locator('#user-invitation [name=password]').getAttribute('minlength'),'6');
-    const projectAtCreation = operator.locator('#user-invitation [name=project]');
-    assert.equal(await projectAtCreation.inputValue(),'');
-    await projectAtCreation.selectOption('pr-b');
+    const provisionForm = operator.locator('#user-invitation');
+    await provisionForm.getByText('Dự án · Chưa phân công',{exact:false}).click();
+    const projectsAtCreation = provisionForm.locator('[name=projects]');
+    const systemSelectAll = provisionForm.getByRole('checkbox',{name:'Chọn tất cả dự án'});
+    assert.equal(await projectsAtCreation.count(),2);
+    assert.equal(await systemSelectAll.isChecked(),false);
+    await provisionForm.getByRole('checkbox',{name:'A · Dự án giả lập A',exact:true}).check();
+    assert.equal(await systemSelectAll.evaluate(input => input.indeterminate),true);
+    await provisionForm.getByRole('checkbox',{name:'B · Dự án giả lập B',exact:true}).check();
+    assert.equal(await systemSelectAll.isChecked(),true);
     const mailBeforeProvision = calls.filter(call=>call.endpoint.endsWith('/recover')).length;
     await operator.locator('#user-invitation').getByRole('button', { name: 'Tạo tài khoản' }).click();
-    await sleepUntilMessage(operator, 'Cán bộ đã được phân công vào dự án.');
-    assert.equal(provisionCalls[0].project,'pr-b');
+    await sleepUntilMessage(operator, 'Đã phân công vào 2 dự án.');
+    assert.deepEqual(provisionCalls[0].projects,['pr-a','pr-b']);
     assert.ok(memberships.some(item => item.project_id === 'pr-b' && item.user_id === provisioned.id && item.active));
     assert.equal(provisionCalls[0].employeeCode,'00000456');
     assert.equal(provisionCalls[0].password,'123456');
@@ -622,16 +630,27 @@ async function run() {
     await page.locator('[data-pane=members]').click();
     await page.locator('#team-add').waitFor();
     assert.deepEqual(await page.locator('#team-project option').evaluateAll(items => items.map(item => item.value)), ['pr-a']);
-    await page.getByText('Tạo tài khoản cho dự án này').click();
+    projectAdmins.push({project_id:'pr-b',user_id:account.id,active:true});
+    await page.locator('#refresh-ot').click();
+    await sleepUntilMessage(page, 'Đã tải dữ liệu mới nhất.');
+    await page.locator('#team-add').waitFor();
+    await page.getByText('Tạo tài khoản cho dự án',{exact:true}).click();
     const projectActivation = page.locator('#team-activation');
     await projectActivation.locator('[name=email]').fill('fixture-scoped@bidv.com.vn');
     await projectActivation.locator('[name=fullName]').fill('Tạo sẵn trong dự án');
     await projectActivation.locator('[name=code]').fill('459');
     await projectActivation.locator('[name=password]').fill('scoped');
     await projectActivation.locator('#team-activation-unit').selectOption('Ban QLPTCB');
+    await projectActivation.getByText('Dự án · Chưa phân công',{exact:false}).click();
+    const projectSelectAll = projectActivation.getByRole('checkbox',{name:'Chọn tất cả dự án'});
+    assert.equal(await projectSelectAll.isChecked(),false);
+    assert.equal(await projectActivation.locator('[name=projects]:checked').count(),0);
+    await projectSelectAll.check();
+    assert.equal(await projectActivation.locator('[name=projects]:checked').count(),2);
     await projectActivation.getByRole('button', { name: 'Tạo tài khoản' }).click();
-    await sleepUntilMessage(page, 'Đã tạo tài khoản.');
-    assert.ok(provisionCalls.some(item => item.project === 'pr-a' && item.password === 'scoped' && item.unit === 'Ban QLPTCB'));
+    await sleepUntilMessage(page, 'Đã phân công vào 2 dự án.');
+    assert.ok(provisionCalls.some(item => item.projects.join(',') === 'pr-a,pr-b' && item.password === 'scoped' && item.unit === 'Ban QLPTCB'));
+    projectAdmins.find(item => item.project_id === 'pr-b' && item.user_id === account.id).active = false;
     invitations.push({email:invited.email,full_name:invited.full_name,employee_code:invited.requested_employee_code,project_id:'pr-a'});
     await page.locator('#team-add [name=code]').fill('1');
     await page.getByRole('button', { name: 'Thêm vào dự án', exact: true }).click();

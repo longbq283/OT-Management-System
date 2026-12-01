@@ -1,11 +1,12 @@
 import { bindMemberPicker, renderMemberPicker } from './member-picker.js';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
-import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=14';
+import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=15';
 import { esc, option, projectOptions, table } from './ui.mjs';
 
 const labels = { pending: 'Chờ duyệt', active: 'Hoạt động', disabled: 'Đã khóa' };
 
 function renderProvisionForm(id, projects) {
+  const activeProjects = projects.filter(project => project.status === 'active');
   return `<form id="${id}">
     <div class="account-grid">
       <label>Họ tên<input name="fullName" maxlength="200" required></label>
@@ -13,20 +14,43 @@ function renderProvisionForm(id, projects) {
       <label>Email BIDV<input name="email" type="email" maxlength="254" required></label>
       <label>Mật khẩu tạm<input name="password" type="text" value="123456" minlength="6" maxlength="72" autocomplete="off" required></label>
       ${renderUnitPicker({id:id+'-unit',scope:'provisioned-units',label:'Đơn vị (Ban/TT)'})}
-      ${projects ? `<label>Dự án<select name="project"><option value="">Chưa phân công</option>
-        ${projectOptions(projects.filter(project => project.status === 'active'))}</select></label>` : ''}
     </div>
+    <details class="member-picker provision-projects">
+      <summary>Dự án · <span data-project-count></span></summary>
+      ${activeProjects.length ? `<label><input type="checkbox" data-select-all-projects> Chọn tất cả dự án</label>
+        <div class="member-picker-options">${activeProjects.map(project => `<label>
+          <input type="checkbox" name="projects" value="${esc(project.id)}">
+          <span>${esc(project.code)} · ${esc(project.name)}</span>
+        </label>`).join('')}</div>` : '<p>Chưa có dự án đang hoạt động.</p>'}
+    </details>
     <button class="primary">Tạo tài khoản</button>
   </form>`;
 }
 
-function bindProvisionForm(form, project, { action, api, alive, notice, refresh }) {
+function bindProvisionForm(form, { action, api, alive, notice, refresh, projectRequired = false }) {
   const unitPicker = bindUnitPicker(form.querySelector('[data-unit-picker] select'),{scope:'provisioned-units'});
+  const all = form.querySelector('[data-select-all-projects]');
+  const projects = [...form.querySelectorAll('[name=projects]')];
+  function updateSelection() {
+    const count = projects.filter(project => project.checked).length;
+    form.querySelector('[data-project-count]').textContent = count ? count + ' đã chọn' : 'Chưa phân công';
+    if (all) {
+      all.checked = count === projects.length;
+      all.indeterminate = count > 0 && count < projects.length;
+    }
+  }
+  if (all) all.onchange = () => {
+    for (const project of projects) project.checked = all.checked;
+    updateSelection();
+  };
+  for (const project of projects) project.onchange = updateSelection;
+  updateSelection();
   form.onsubmit = event => {
     event.preventDefault();
     const fields = new FormData(form);
-    const selectedProject = project ?? (fields.get('project') || null);
+    const selectedProjects = fields.getAll('projects');
     action(async () => {
+      if (projectRequired && !selectedProjects.length) throw Error('Chọn ít nhất một dự án bạn quản lý.');
       const fullName = fields.get('fullName').trim();
       if (!fullName) throw Error('Vui lòng nhập họ tên đầy đủ.');
       const password = fields.get('password');
@@ -35,12 +59,13 @@ function bindProvisionForm(form, project, { action, api, alive, notice, refresh 
       }
       await api.provisionUser({
         email: normalizeEmail(fields.get('email')), fullName,
-        employeeCode: normalizeEmployeeCode(fields.get('code')), password, unit:unitPicker.finish(), project:selectedProject
+        employeeCode: normalizeEmployeeCode(fields.get('code')), password, unit:unitPicker.finish(), projects:selectedProjects
       });
       if (!alive()) return;
       form.reset();
+      updateSelection();
       if (refresh) await refresh();
-      if (alive()) notice('Đã tạo tài khoản. ' + (selectedProject ? 'Cán bộ đã được phân công vào dự án. ' : '') +
+      if (alive()) notice('Đã tạo tài khoản. ' + (selectedProjects.length ? 'Đã phân công vào ' + selectedProjects.length + ' dự án. ' : '') +
         'Cán bộ cần xác minh OTP và đổi mật khẩu khi vào lần đầu.');
     });
   };
@@ -242,7 +267,7 @@ export function bindUsers(root, state, { submit, action, api, refresh, alive, no
     };
   }
   if (updated) {
-    bindProvisionForm(root.querySelector('#user-invitation'), null, { action, api, alive, notice, refresh });
+    bindProvisionForm(root.querySelector('#user-invitation'), { action, api, alive, notice, refresh });
     if (state.invitations.length) submit('#cancel-invitation', 'ot_save_user_invitation', fields => ({
       p_email: normalizeEmail(fields.email), p_full_name: null, p_employee_code: null, p_active: false
     }), 'Đã hủy kích hoạt tài khoản.');
@@ -291,16 +316,16 @@ export function bindProjectMembers(root, state, { action, api, alive, notice, ex
         <button class="primary">Thêm vào dự án</button>
       </form>
       <details>
-        <summary>Tạo tài khoản cho dự án này</summary>
-        <p>Cán bộ được thêm vào dự án ngay và cần đổi mật khẩu khi vào lần đầu.</p>
-        ${renderProvisionForm('team-activation')}
+        <summary>Tạo tài khoản cho dự án</summary>
+        <p>Cán bộ được thêm vào các dự án đã chọn và cần đổi mật khẩu khi vào lần đầu.</p>
+        ${renderProvisionForm('team-activation', state.projects)}
       </details>
       ${rows.length ? `<form id="team-remove" class="month-actions">
         <label>Thành viên cần gỡ<select name="user" required><option value="">Chọn thành viên</option>
         ${rows.map(item => option(item.user_id, item.employee_code + ' · ' + item.full_name)).join('')}</select></label>
         <button>Gỡ khỏi dự án</button>
       </form>` : ''}`;
-    bindProvisionForm(roster.querySelector('#team-activation'), project, { action, api, alive, notice, refresh:load });
+    bindProvisionForm(roster.querySelector('#team-activation'), { action, api, alive, notice, refresh:load, projectRequired:true });
     const addForm = roster.querySelector('#team-add');
     const memberPicker = candidates ? bindMemberPicker(addForm,candidates.filter(item => !item.assigned)) : null;
     addForm.onsubmit = event => {

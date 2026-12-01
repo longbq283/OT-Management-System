@@ -20,6 +20,7 @@ export function normalizeEmail(value) {
 
 const errorMessages = {
   OT_PROVISION_MIGRATION: 'Cần chạy migration tạo sẵn tài khoản 202612010001 trên Supabase.',
+  OT_PROVISION_PROJECT_MIGRATION: 'Cần chạy migration 202612010002 trên Supabase để phân công nhiều dự án khi tạo tài khoản.',
   OT_PROVISION_AUTH: 'Supabase Auth chưa tạo được tài khoản. Kiểm tra nhật ký Auth và thử lại.',
   OT_TEMP_PASSWORD_REUSE: 'Hãy chọn mật khẩu mới khác mật khẩu tạm và khác 123456.',
   OT_FIRST_PASSWORD_REQUIRED: 'Cần xác minh OTP và đổi mật khẩu trước khi sử dụng OT Workspace.',
@@ -209,11 +210,14 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
         throw error;
       }
     },
-    async provisionUser({ email, fullName, employeeCode, password, unit, project }) {
+    async provisionUser({ email, fullName, employeeCode, password, unit, projects }) {
       const current = currentSession();
+      const scope = projects.length > 1 ? { operation:'create_with_projects', projects }
+        : { operation:'create', project:projects[0] ?? null };
       try {
         await request('/functions/v1/ot-provision-user', {
-          method:'POST', token:current.token, body:{ operation:'create',email,fullName,employeeCode,password,unit,project }
+          method:'POST', token:current.token,
+          body:{ ...scope,email,fullName,employeeCode,password,unit }
         });
       } catch (error) {
         if (error.status === 404) throw Error('Cần triển khai Edge Function ot-provision-user để tạo sẵn tài khoản.');
