@@ -60,8 +60,10 @@ async function routeRequest(route) {
     if (fields.operation === 'check') return send({ requiresChange:firstPasswordPending &&
       fields.email === provisioned.email && fields.password === '123456' });
     assert.equal(fields.operation,'create');
-    if (fields.project) assert.ok(projectAdmins.some(grant => grant.active && grant.user_id === actor?.id && grant.project_id === fields.project));
-    else assert.equal(actor,admin);
+    assert.ok(actor === admin || projectAdmins.some(grant => grant.active && grant.user_id === actor?.id && grant.project_id === fields.project));
+    if (fields.email === provisioned.email && fields.project) {
+      memberships.push({project_id:fields.project,user_id:provisioned.id,active:true});
+    }
     provisionCalls.push(fields);
     return send({ created:true });
   }
@@ -400,10 +402,14 @@ async function run() {
     await operator.locator('#user-invitation [name=code]').fill('456');
     assert.equal(await operator.locator('#user-invitation [name=password]').inputValue(),'123456');
     assert.equal(await operator.locator('#user-invitation [name=password]').getAttribute('minlength'),'6');
+    const projectAtCreation = operator.locator('#user-invitation [name=project]');
+    assert.equal(await projectAtCreation.inputValue(),'');
+    await projectAtCreation.selectOption('pr-b');
     const mailBeforeProvision = calls.filter(call=>call.endpoint.endsWith('/recover')).length;
     await operator.locator('#user-invitation').getByRole('button', { name: 'Tạo tài khoản' }).click();
-    await sleepUntilMessage(operator, 'Đã tạo tài khoản.');
-    assert.equal(provisionCalls[0].project,null);
+    await sleepUntilMessage(operator, 'Cán bộ đã được phân công vào dự án.');
+    assert.equal(provisionCalls[0].project,'pr-b');
+    assert.ok(memberships.some(item => item.project_id === 'pr-b' && item.user_id === provisioned.id && item.active));
     assert.equal(provisionCalls[0].employeeCode,'00000456');
     assert.equal(provisionCalls[0].password,'123456');
     assert.equal(calls.filter(call=>call.endpoint.endsWith('/recover')).length,mailBeforeProvision);

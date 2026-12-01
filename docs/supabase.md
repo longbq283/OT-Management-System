@@ -33,7 +33,7 @@ Dùng thông báo lỗi gốc hoặc mã yêu cầu đã che thông tin riêng t
 
 ## Quản lý người dùng
 
-- **Quản trị hệ thống → Quản lý → Quản lý người dùng → Thêm người dùng**. Dùng luồng tạo sẵn bên dưới rồi chọn **Phân công dự án** để thêm cán bộ vào dự án.
+- **Quản trị hệ thống → Quản lý → Quản lý người dùng → Thêm người dùng**. Chọn **Dự án** ngay trong biểu mẫu tạo tài khoản để phân công cán bộ làm thành viên. Có thể chọn **Chưa phân công** nếu muốn gán dự án sau.
 - **Quản trị dự án → Thành viên dự án → Tạo tài khoản cho dự án này**. Chọn dự án đang quản lý rồi nhập ba thông tin trên. Cán bộ được thêm ngay vào dự án đã chọn với quyền thành viên và cần đổi mật khẩu lần đầu. Cán bộ có tài khoản hoạt động có thể được thêm theo mã cán bộ tại cùng màn hình.
 - **Chỉnh sửa và duyệt tài khoản** cho phép sửa họ tên, duyệt hoặc khóa quyền truy cập. Mã cán bộ có thể sửa trước khi có lịch sử OT. Khóa tài khoản và gỡ thành viên vẫn giữ lịch sử. Quyền quản trị dự án được cấp riêng trong **Phân quyền quản trị dự án**. Nếu dự án ngừng hoạt động hoặc người gửi đã mất quyền, tài khoản chờ quản trị hệ thống xử lý.
 

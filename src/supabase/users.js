@@ -5,7 +5,7 @@ import { esc, option, projectOptions, table } from './ui.mjs';
 
 const labels = { pending: 'Chờ duyệt', active: 'Hoạt động', disabled: 'Đã khóa' };
 
-function renderProvisionForm(id) {
+function renderProvisionForm(id, projects) {
   return `<form id="${id}">
     <div class="account-grid">
       <label>Họ tên<input name="fullName" maxlength="200" required></label>
@@ -13,16 +13,19 @@ function renderProvisionForm(id) {
       <label>Email BIDV<input name="email" type="email" maxlength="254" required></label>
       <label>Mật khẩu tạm<input name="password" type="text" value="123456" minlength="6" maxlength="72" autocomplete="off" required></label>
       ${renderUnitPicker({id:id+'-unit',scope:'provisioned-units',label:'Đơn vị (Ban/TT)'})}
+      ${projects ? `<label>Dự án<select name="project"><option value="">Chưa phân công</option>
+        ${projectOptions(projects.filter(project => project.status === 'active'))}</select></label>` : ''}
     </div>
     <button class="primary">Tạo tài khoản</button>
   </form>`;
 }
 
 function bindProvisionForm(form, project, { action, api, alive, notice, refresh }) {
-  const unitPicker = bindUnitPicker(form.querySelector('select'),{scope:'provisioned-units'});
+  const unitPicker = bindUnitPicker(form.querySelector('[data-unit-picker] select'),{scope:'provisioned-units'});
   form.onsubmit = event => {
     event.preventDefault();
     const fields = new FormData(form);
+    const selectedProject = project ?? (fields.get('project') || null);
     action(async () => {
       const fullName = fields.get('fullName').trim();
       if (!fullName) throw Error('Vui lòng nhập họ tên đầy đủ.');
@@ -32,12 +35,13 @@ function bindProvisionForm(form, project, { action, api, alive, notice, refresh 
       }
       await api.provisionUser({
         email: normalizeEmail(fields.get('email')), fullName,
-        employeeCode: normalizeEmployeeCode(fields.get('code')), password, unit:unitPicker.finish(), project
+        employeeCode: normalizeEmployeeCode(fields.get('code')), password, unit:unitPicker.finish(), project:selectedProject
       });
       if (!alive()) return;
       form.reset();
       if (refresh) await refresh();
-      if (alive()) notice('Đã tạo tài khoản. Cán bộ cần xác minh OTP và đổi mật khẩu khi vào lần đầu.');
+      if (alive()) notice('Đã tạo tài khoản. ' + (selectedProject ? 'Cán bộ đã được phân công vào dự án. ' : '') +
+        'Cán bộ cần xác minh OTP và đổi mật khẩu khi vào lần đầu.');
     });
   };
 }
@@ -88,7 +92,7 @@ export function renderUsers(state) {
     </details>` : '<p>Chưa có tài khoản người dùng. Cán bộ có thể tự đăng ký bằng email BIDV.</p>'}
     <details${people.length ? '' : ' open'}><summary>Thêm người dùng</summary>
       ${updated ? `<p>Tạo sẵn tài khoản. Cán bộ dùng mật khẩu tạm và xác minh OTP qua email BIDV để đặt mật khẩu mới lần đầu.</p>
-        ${renderProvisionForm('user-invitation')}
+        ${renderProvisionForm('user-invitation', state.projects)}
         ${state.invitations.length ? table(['Chờ kích hoạt', 'Họ tên', 'Mã cán bộ'], state.invitations.map(item => [item.email, item.full_name, item.employee_code])) : ''}
         ${state.invitations.length ? `<form id="cancel-invitation" class="month-actions">
           <label>Tài khoản chờ kích hoạt cần hủy<select name="email" required>

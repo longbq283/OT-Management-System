@@ -1,6 +1,6 @@
 import { approvalPane, groupPane, mountApproval, mountApprovalGroups } from './approvals.js';
 import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=11';
-import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=5';
+import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=6';
 import { renderCalendar, renderCalendarPeriod } from './calendar.js?v=7';
 import { defaultLimit, durationMinutes, durationValue } from './month-grid.js?v=7';
 import { bindMigration } from './migration.js?v=7';
