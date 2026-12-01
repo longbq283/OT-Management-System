@@ -404,7 +404,7 @@ async function run() {
     assert.equal(await operator.locator('#user-invitation [name=password]').inputValue(),'123456');
     assert.equal(await operator.locator('#user-invitation [name=password]').getAttribute('minlength'),'6');
     const provisionForm = operator.locator('#user-invitation');
-    await provisionForm.getByText('Dự án · Chưa phân công',{exact:false}).click();
+    assert.equal(await provisionForm.locator('fieldset.provision-projects').isVisible(),true);
     const projectsAtCreation = provisionForm.locator('[name=projects]');
     const systemSelectAll = provisionForm.getByRole('checkbox',{name:'Chọn tất cả dự án'});
     assert.equal(await projectsAtCreation.count(),2);
@@ -634,14 +634,14 @@ async function run() {
     await page.locator('#refresh-ot').click();
     await sleepUntilMessage(page, 'Đã tải dữ liệu mới nhất.');
     await page.locator('#team-add').waitFor();
-    await page.getByText('Tạo tài khoản cho dự án',{exact:true}).click();
+    await page.getByText('Thêm người dùng',{exact:true}).click();
     const projectActivation = page.locator('#team-activation');
     await projectActivation.locator('[name=email]').fill('fixture-scoped@bidv.com.vn');
     await projectActivation.locator('[name=fullName]').fill('Tạo sẵn trong dự án');
     await projectActivation.locator('[name=code]').fill('459');
     await projectActivation.locator('[name=password]').fill('scoped');
     await projectActivation.locator('#team-activation-unit').selectOption('Ban QLPTCB');
-    await projectActivation.getByText('Dự án · Chưa phân công',{exact:false}).click();
+    assert.equal(await projectActivation.locator('fieldset.provision-projects').isVisible(),true);
     const projectSelectAll = projectActivation.getByRole('checkbox',{name:'Chọn tất cả dự án'});
     assert.equal(await projectSelectAll.isChecked(),false);
     assert.equal(await projectActivation.locator('[name=projects]:checked').count(),0);

@@ -15,16 +15,24 @@ function renderProvisionForm(id, projects) {
       <label>Mật khẩu tạm<input name="password" type="text" value="123456" minlength="6" maxlength="72" autocomplete="off" required></label>
       ${renderUnitPicker({id:id+'-unit',scope:'provisioned-units',label:'Đơn vị (Ban/TT)'})}
     </div>
-    <details class="member-picker provision-projects">
-      <summary>Dự án · <span data-project-count></span></summary>
+    <fieldset class="provision-projects">
+      <legend>Dự án <span class="account-muted" data-project-count aria-live="polite"></span></legend>
       ${activeProjects.length ? `<label><input type="checkbox" data-select-all-projects> Chọn tất cả dự án</label>
         <div class="member-picker-options">${activeProjects.map(project => `<label>
           <input type="checkbox" name="projects" value="${esc(project.id)}">
           <span>${esc(project.code)} · ${esc(project.name)}</span>
         </label>`).join('')}</div>` : '<p>Chưa có dự án đang hoạt động.</p>'}
-    </details>
+    </fieldset>
     <button class="primary">Tạo tài khoản</button>
   </form>`;
+}
+
+function renderProvisionSection(id, projects, { ready = true, extra = '' } = {}) {
+  return `<details><summary>Thêm người dùng</summary>
+    ${ready ? `<p>Tạo sẵn tài khoản. Cán bộ dùng mật khẩu tạm và xác minh OTP qua email BIDV để đặt mật khẩu mới lần đầu.</p>
+      ${renderProvisionForm(id, projects)}
+      ${extra}` : '<p>Chạy tệp 202611260004_user_management.sql trong Supabase SQL Editor, rồi bấm Tải lại dữ liệu.</p>'}
+  </details>`;
 }
 
 function bindProvisionForm(form, { action, api, alive, notice, refresh, projectRequired = false }) {
@@ -80,6 +88,14 @@ export function renderUsers(state) {
   const person = id => state.profiles.find(profile => profile.id === id)?.full_name || id;
   const project = id => state.projects.find(item => item.id === id)?.code || id;
   const updated = state.invitations !== null;
+  const invitationManagement = state.invitations?.length ? `
+    ${table(['Chờ kích hoạt', 'Họ tên', 'Mã cán bộ'], state.invitations.map(item => [item.email, item.full_name, item.employee_code]))}
+    <form id="cancel-invitation" class="month-actions">
+      <label>Tài khoản chờ kích hoạt cần hủy<select name="email" required>
+        <option value="">Chọn email</option>${state.invitations.map(item => option(item.email, item.email)).join('')}
+      </select></label>
+      <button>Hủy kích hoạt</button>
+    </form>` : '';
   return `<section class="account-card">
     <h2>Quản lý người dùng</h2>
     ${table(['Họ tên', 'Email BIDV', 'Mã cán bộ', ...(managed ? ['Đơn vị (Ban/TT)'] : []), 'Quyền hệ thống', 'Trạng thái'], state.profiles.map(profile => [
@@ -115,17 +131,7 @@ export function renderUsers(state) {
         <label id="disable-confirm" hidden><input type="checkbox" name="confirmDisable"> Xác nhận khóa quyền truy cập của tài khoản này</label>
       </form>
     </details>` : '<p>Chưa có tài khoản người dùng. Cán bộ có thể tự đăng ký bằng email BIDV.</p>'}
-    <details${people.length ? '' : ' open'}><summary>Thêm người dùng</summary>
-      ${updated ? `<p>Tạo sẵn tài khoản. Cán bộ dùng mật khẩu tạm và xác minh OTP qua email BIDV để đặt mật khẩu mới lần đầu.</p>
-        ${renderProvisionForm('user-invitation', state.projects)}
-        ${state.invitations.length ? table(['Chờ kích hoạt', 'Họ tên', 'Mã cán bộ'], state.invitations.map(item => [item.email, item.full_name, item.employee_code])) : ''}
-        ${state.invitations.length ? `<form id="cancel-invitation" class="month-actions">
-          <label>Tài khoản chờ kích hoạt cần hủy<select name="email" required>
-            <option value="">Chọn email</option>${state.invitations.map(item => option(item.email, item.email)).join('')}
-          </select></label>
-          <button>Hủy kích hoạt</button>
-        </form>` : ''}` : '<p>Chạy tệp 202611260004_user_management.sql trong Supabase SQL Editor, rồi bấm Tải lại dữ liệu.</p>'}
-    </details>
+    ${renderProvisionSection('user-invitation', state.projects, { ready:updated, extra:invitationManagement })}
     <details><summary>Phân công dự án</summary>
       ${table(['Dự án', 'Cán bộ', 'Phân công'], state.memberships.map(member => [
         project(member.project_id), person(member.user_id), member.active ? 'Đang phân công' : 'Đã gỡ']))}
@@ -315,11 +321,7 @@ export function bindProjectMembers(root, state, { action, api, alive, notice, ex
         ${candidates ? renderMemberPicker() : '<label>Mã cán bộ đã kích hoạt<input name="code" required maxlength="8" inputmode="numeric" pattern="[0-9]{1,8}"></label>'}
         <button class="primary">Thêm vào dự án</button>
       </form>
-      <details>
-        <summary>Tạo tài khoản cho dự án</summary>
-        <p>Cán bộ được thêm vào các dự án đã chọn và cần đổi mật khẩu khi vào lần đầu.</p>
-        ${renderProvisionForm('team-activation', state.projects)}
-      </details>
+      ${renderProvisionSection('team-activation', state.projects)}
       ${rows.length ? `<form id="team-remove" class="month-actions">
         <label>Thành viên cần gỡ<select name="user" required><option value="">Chọn thành viên</option>
         ${rows.map(item => option(item.user_id, item.employee_code + ' · ' + item.full_name)).join('')}</select></label>
