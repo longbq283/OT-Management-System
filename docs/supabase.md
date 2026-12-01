@@ -33,16 +33,20 @@ Dùng thông báo lỗi gốc hoặc mã yêu cầu đã che thông tin riêng t
 
 ## Quản lý người dùng
 
-- **Quản trị hệ thống → Quản lý → Quản lý người dùng → Thêm người dùng**. Nhập họ tên, mã cán bộ và email BIDV, rồi bấm **Tạo tài khoản**. Cán bộ mở liên kết trong email để đặt mật khẩu và kích hoạt. Dùng **Phân công dự án** nếu cần thêm cán bộ vào dự án.
-- **Quản trị dự án → Thành viên dự án → Tạo tài khoản cho dự án này**. Chọn dự án đang quản lý rồi nhập ba thông tin trên. Sau khi kích hoạt, cán bộ được thêm vào dự án đã chọn với quyền thành viên. Cán bộ có tài khoản hoạt động có thể được thêm theo mã cán bộ tại cùng màn hình.
+- **Quản trị hệ thống → Quản lý → Quản lý người dùng → Thêm người dùng**. Dùng luồng tạo sẵn bên dưới rồi chọn **Phân công dự án** để thêm cán bộ vào dự án.
+- **Quản trị dự án → Thành viên dự án → Tạo tài khoản cho dự án này**. Chọn dự án đang quản lý rồi nhập ba thông tin trên. Cán bộ được thêm ngay vào dự án đã chọn với quyền thành viên và cần đổi mật khẩu lần đầu. Cán bộ có tài khoản hoạt động có thể được thêm theo mã cán bộ tại cùng màn hình.
 - **Chỉnh sửa và duyệt tài khoản** cho phép sửa họ tên, duyệt hoặc khóa quyền truy cập. Mã cán bộ có thể sửa trước khi có lịch sử OT. Khóa tài khoản và gỡ thành viên vẫn giữ lịch sử. Quyền quản trị dự án được cấp riêng trong **Phân quyền quản trị dự án**. Nếu dự án ngừng hoạt động hoặc người gửi đã mất quyền, tài khoản chờ quản trị hệ thống xử lý.
 
-### Bật kích hoạt bằng email
+Các liên kết kích hoạt đã gửi trước đây tiếp tục mở màn đặt mật khẩu trong thời hạn hiệu lực. Tài khoản tạo mới qua màn quản trị dùng luồng tạo sẵn bên dưới.
 
-1. Trong **SQL Editor**, chạy [202611270001_account_activation.sql](../supabase/migrations/202611270001_account_activation.sql) sau migration quản lý người dùng `202611260004_user_management.sql`.
-2. Mở **Edge Functions → Deploy a new function → Via Editor**. Đặt tên `ot-activate-user`, thay nội dung `index.ts` bằng [mã Edge Function](../supabase/functions/ot-activate-user/index.ts), rồi triển khai. Trong **Details**, tắt **Verify JWT with legacy secret** của riêng function này nếu đang bật. Function xác thực phiên với Supabase Auth và database kiểm tra phạm vi quản trị. CLI tương đương là `supabase functions deploy ot-activate-user --project-ref zlvukgylpcuwpvmkuxgm --no-verify-jwt`.
-3. Trong **Authentication → Emails → Invite user**, đặt **Subject** thành “Kích hoạt tài khoản OT Workspace”. Trong **Body → Source**, dán toàn bộ [mẫu email kích hoạt](../supabase/templates/account-activation.html) rồi bấm **Save changes**. Mẫu chứa liên kết về OT Workspace với `{{ .TokenHash }}`. Giữ mẫu **Reset password** với `{{ .Token }}` và mẫu **Confirm signup** cho đăng ký thông thường.
-4. Gửi thử từ website đến một email BIDV mới. Người nhận mở liên kết, nhập mật khẩu mới rồi bấm **Kích hoạt tài khoản**. Nếu báo lỗi gửi email, kiểm tra **Logs → Auth** và log của function. Email đã gửi theo mẫu OTP cũ có thể được thay bằng liên kết mới bằng cách gửi lại từ biểu mẫu tạo tài khoản.
+## Tạo sẵn tài khoản và đổi mật khẩu qua OTP
+
+1. Sau migration `202611270002_members_and_ot_approval.sql`, chạy [202612010001_provisioned_accounts.sql](../supabase/migrations/202612010001_provisioned_accounts.sql) trong **SQL Editor**.
+2. Vào **Edge Functions → Deploy a new function → Via Editor**. Tạo `ot-provision-user` bằng [index.ts](../supabase/functions/ot-provision-user/index.ts). Trong **Details**, tắt **Verify JWT with legacy secret** cho function này. Function tự xác thực yêu cầu tạo tài khoản và database kiểm tra quyền theo dự án. CLI tương đương `supabase functions deploy ot-provision-user --project-ref zlvukgylpcuwpvmkuxgm --no-verify-jwt`.
+3. Trong cấu hình đăng nhập **Authentication → Sign In / Providers → Email**, đặt **Minimum password length** là `6` nếu đang cao hơn. Trong **Authentication → Emails → Reset password**, dùng `{{ .Token }}` để gửi mã OTP. Mẫu đăng ký **Confirm signup** vẫn phục vụ người tự đăng ký.
+4. Quản trị viên nhập họ tên, mã cán bộ, email BIDV và có thể chọn đơn vị. Ô **Mật khẩu tạm** điền sẵn `123456` và cho sửa. Tạo từ **Thành viên dự án** phân công luôn vào dự án đang chọn. Đặt đơn vị **Ban QLPTCB** nếu cần thêm tài khoản vào nhóm duyệt trước ngày sử dụng.
+5. Supabase Auth tạo tài khoản bằng bí mật ngẫu nhiên nội bộ. Mật khẩu tạm chỉ xác nhận yêu cầu đổi mật khẩu lần đầu. Người dùng nhận OTP qua email BIDV, nhập mã và đặt mật khẩu mới khác mã tạm, sau đó đăng nhập lại. Có thể dùng **Quên mật khẩu** để lấy OTP nếu cần. Người đã đăng nhập dùng nút **Đổi mật khẩu** cạnh **Đăng xuất**.
+6. Kiểm tra bằng tài khoản BIDV mới. Tạo tài khoản dự án và kiểm tra phân công. Tại màn đăng nhập, nhập mật khẩu tạm và kiểm tra OTP, đặt mật khẩu mới rồi đăng nhập. Email OTP được gửi khi đổi mật khẩu hoặc khôi phục mật khẩu.
 
 ## Duyệt OT theo nhóm và kích hoạt tự động
 

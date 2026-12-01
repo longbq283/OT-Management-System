@@ -19,6 +19,11 @@ export function normalizeEmail(value) {
 }
 
 const errorMessages = {
+  OT_PROVISION_MIGRATION: 'Cần chạy migration tạo sẵn tài khoản 202612010001 trên Supabase.',
+  OT_PROVISION_AUTH: 'Supabase Auth chưa tạo được tài khoản. Kiểm tra nhật ký Auth và thử lại.',
+  OT_TEMP_PASSWORD_REUSE: 'Hãy chọn mật khẩu mới khác mật khẩu tạm và khác 123456.',
+  OT_FIRST_PASSWORD_REQUIRED: 'Cần xác minh OTP và đổi mật khẩu trước khi sử dụng OT Workspace.',
+  same_password: 'Mật khẩu mới cần khác mật khẩu hiện tại.',
   OT_GROUP_UNIT: 'Thành viên và người duyệt phải là cán bộ Ban QLPTCB đang hoạt động trong dự án.',
   OT_GROUP_TRANSFER: 'Cán bộ đã thuộc nhóm khác. Hãy tải lại danh sách trước khi chuyển.',
   OT_APPROVAL_REVIEWER: 'Nhóm chưa có người duyệt khác phù hợp. Hãy liên hệ quản trị dự án.',
@@ -78,6 +83,11 @@ function signupServerMessage(response, result, code) {
   const requestId = response.headers.get('sb-request-id') ?? response.headers.get('x-request-id');
   return message + ' (HTTP ' + response.status + ')' +
     (requestId && /^[a-zA-Z0-9_-]{8,128}$/.test(requestId) ? ' Mã yêu cầu: ' + requestId + '.' : '');
+}
+
+function missingProvisioning(error) {
+  if (error.code === 'PGRST202' || (error.status === 404 && !error.code)) return { result:false };
+  throw error;
 }
 
 export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)) {
@@ -183,17 +193,53 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       await request('/auth/v1/user', { method: 'PUT', token, body: { password } });
     },
     async signIn(email, password) { await auth('token?grant_type=password', { email, password }, { signIn: true }); },
-    async inviteUser({ email, fullName, employeeCode, project }) {
+    async signInWithTemporaryPassword(email, password) {
+      try {
+        await auth('token?grant_type=password', { email, password }, { signIn: true });
+        return true;
+      } catch (error) {
+        if (error.code !== 'invalid_credentials' || [...password].length < 6 || new TextEncoder().encode(password).length > 72) throw error;
+        const { result } = await request('/functions/v1/ot-provision-user', {
+          method:'POST', body:{ operation:'check',email,password }
+        }).catch(failure => {
+          if (failure.status === 404) throw error;
+          throw failure;
+        });
+        if (result?.requiresChange) return false;
+        throw error;
+      }
+    },
+    async provisionUser({ email, fullName, employeeCode, password, unit, project }) {
       const current = currentSession();
       try {
-        await request('/functions/v1/ot-activate-user', {
-          method: 'POST', token: current.token, body: { email, fullName, employeeCode, project }
+        await request('/functions/v1/ot-provision-user', {
+          method:'POST', token:current.token, body:{ operation:'create',email,fullName,employeeCode,password,unit,project }
         });
       } catch (error) {
-        if (error.status === 404) throw Error('Cần triển khai Edge Function ot-activate-user để gửi email kích hoạt.');
+        if (error.status === 404) throw Error('Cần triển khai Edge Function ot-provision-user để tạo sẵn tài khoản.');
         throw error;
       }
       if (current !== session) throw Error('Tài khoản đã thay đổi.');
+    },
+    async needsFirstPassword() {
+      const current = currentSession();
+      const { result } = await request('/rest/v1/rpc/ot_needs_first_password',{
+        method:'POST',token:current.token,body:{}
+      }).catch(missingProvisioning);
+      return result === true;
+    },
+    async resetPassword(token,password) {
+      const { result: first } = await request('/rest/v1/rpc/ot_validate_first_password',{
+        method:'POST',token,body:{p_password:password}
+      }).catch(missingProvisioning);
+      try {
+        await request('/auth/v1/user',{method:'PUT',token,body:{password}});
+      } catch (error) {
+        if (!first || error.code !== 'same_password') throw error;
+      }
+      if (first) await request('/rest/v1/rpc/ot_finish_first_password',{
+        method:'POST',token,body:{p_password:password}
+      });
     },
     async signOut() {
       const token = session?.token;

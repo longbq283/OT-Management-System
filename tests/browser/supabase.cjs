@@ -16,6 +16,12 @@ const missing = { id: 'cccccccc-cccc-cccc-cccc-cccccccccccc', email: 'fixture-mi
 const invited = { id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', email: 'fixture-project-new@bidv.com.vn',
   full_name: 'Cán bộ mới', requested_employee_code: '00000457', employee_code: null, role: 'user', status: 'pending' };
 const activationHash = 'fixture-activation-hash-457';
+const provisioned = { id:'ffffffff-ffff-ffff-ffff-ffffffffffff', email:'fixture-new@bidv.com.vn',
+  full_name:'Cán bộ tạo sẵn', employee_code:'00000456', role:'user', status:'active' };
+const provisionCalls = [];
+let firstPasswordPending = true;
+let permanentPassword;
+let recoveryEmail;
 const projects = [{ id: 'pr-a', code: 'A', name: 'Dự án giả lập A', status: 'active' },
   { id: 'pr-b', code: 'B', name: 'Dự án giả lập B', status: 'active' }];
 const periods = projects.map(project => ({ project_id: project.id, year: 2026, month: 11,
@@ -44,17 +50,32 @@ async function routeRequest(route) {
   const endpoint = url.pathname;
   const fields = req.postDataJSON();
   const token = req.headers().authorization?.slice('Bearer '.length);
-  const actor = [account, admin, missing, invited, joined].find(user => token === 'fixture-session-' + user.id);
+  const actor = [account, admin, missing, invited, joined, provisioned].find(user => token === 'fixture-session-' + user.id);
   calls.push({ endpoint, fields, actor: actor?.id, userFilter: url.searchParams.get('user_id') });
   const send = (value, status = 200) => route.fulfill({ status, json: value,
     headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'sb-request-id',
       'sb-request-id': 'fixture-request-id' } });
   const session = user => ({ access_token: 'fixture-session-' + user.id, expires_in: 3600, user: { id: user.id } });
-  if (endpoint.endsWith('/ot-activate-user')) {
+  if (endpoint.endsWith('/ot-provision-user')) {
+    if (fields.operation === 'check') return send({ requiresChange:firstPasswordPending &&
+      fields.email === provisioned.email && fields.password === '123456' });
+    assert.equal(fields.operation,'create');
     if (fields.project) assert.ok(projectAdmins.some(grant => grant.active && grant.user_id === actor?.id && grant.project_id === fields.project));
-    else assert.equal(actor, admin);
-    invitations.push({ email: fields.email, full_name: fields.fullName, employee_code: fields.employeeCode, project_id: fields.project });
-    return send({ invited: true });
+    else assert.equal(actor,admin);
+    provisionCalls.push(fields);
+    return send({ created:true });
+  }
+  if (endpoint.endsWith('/ot_needs_first_password')) return send(actor === provisioned && firstPasswordPending);
+  if (endpoint.endsWith('/ot_validate_first_password')) {
+    assert.equal(token,passwordSetupToken);
+    return send(recoveryEmail === provisioned.email && firstPasswordPending);
+  }
+  if (endpoint.endsWith('/ot_finish_first_password')) {
+    assert.equal(token,passwordSetupToken);
+    assert.equal(recoveryEmail,provisioned.email);
+    assert.equal(fields.p_password,permanentPassword);
+    firstPasswordPending = false;
+    return send(true);
   }
   if (endpoint.endsWith('/recover')) return send({});
   if (endpoint.endsWith('/verify') && fields.type === 'invite') {
@@ -62,11 +83,13 @@ async function routeRequest(route) {
     return send({ access_token: passwordSetupToken, user: { email: invited.email } });
   }
   if (endpoint.endsWith('/verify') && fields.type === 'recovery') {
+    recoveryEmail = fields.email;
     return fields.token === '234567' ? send({ access_token: passwordSetupToken }) : send({ error_code: 'otp_expired' }, 403);
   }
   if (endpoint.endsWith('/auth/v1/user') && req.method() === 'PUT') {
     assert.equal(token, passwordSetupToken);
-    assert.equal(fields.password, 'Fixture-new-password');
+    if (recoveryEmail === provisioned.email) permanentPassword = fields.password;
+    else assert.equal(fields.password, 'Fixture-new-password');
     return send({});
   }
   if (endpoint.endsWith('/signup')) {
@@ -76,7 +99,11 @@ async function routeRequest(route) {
   }
   if (endpoint.endsWith('/resend')) return send({});
   if (endpoint.endsWith('/verify')) return fields.token === '123456' ? send(session(account)) : send({ error_code: 'otp_expired' }, 403);
-  if (endpoint.endsWith('/token')) return send(session([admin, account, missing, invited, joined].find(user => user.email === fields.email)));
+  if (endpoint.endsWith('/token')) {
+    if (fields.email === provisioned.email) return fields.password === permanentPassword
+      ? send(session(provisioned)) : send({error_code:'invalid_credentials'},400);
+    return send(session([admin,account,missing,invited,joined].find(user => user.email === fields.email)));
+  }
   if (endpoint.endsWith('/logout')) return route.fulfill({ status: 204 });
   if (!actor) return send({}, 401);
   if (managedFixture && endpoint.endsWith('/ot_activate_verified_profile')) {
@@ -110,7 +137,7 @@ async function routeRequest(route) {
   }
   if (endpoint.endsWith('/ot_profiles')) {
     const id = url.searchParams.get('id');
-    return send(id ? [account, admin, invited, joined].filter(user => id === 'eq.' + user.id)
+    return send(id ? [account, admin, invited, joined, provisioned].filter(user => id === 'eq.' + user.id)
       : managedFixture ? [account,admin,invited,joined] : [account,admin]);
   }
   const inScope = (field, value) => {
@@ -371,13 +398,15 @@ async function run() {
     await operator.locator('#user-invitation [name=email]').fill('fixture-new@bidv.com.vn');
     await operator.locator('#user-invitation [name=fullName]').fill('Đăng ký trước giả lập');
     await operator.locator('#user-invitation [name=code]').fill('456');
+    assert.equal(await operator.locator('#user-invitation [name=password]').inputValue(),'123456');
+    assert.equal(await operator.locator('#user-invitation [name=password]').getAttribute('minlength'),'6');
+    const mailBeforeProvision = calls.filter(call=>call.endpoint.endsWith('/recover')).length;
     await operator.locator('#user-invitation').getByRole('button', { name: 'Tạo tài khoản' }).click();
-    await sleepUntilMessage(operator, 'Đã gửi liên kết kích hoạt đến email BIDV.');
-    assert.equal(invitations[0].project_id, null);
-    assert.equal(invitations[0].employee_code, '00000456');
-    await operator.locator('#cancel-invitation [name=email]').selectOption('fixture-new@bidv.com.vn');
-    await operator.getByRole('button', { name: 'Hủy kích hoạt' }).click();
-    await sleepUntilMessage(operator, 'Đã hủy kích hoạt tài khoản.');
+    await sleepUntilMessage(operator, 'Đã tạo tài khoản.');
+    assert.equal(provisionCalls[0].project,null);
+    assert.equal(provisionCalls[0].employeeCode,'00000456');
+    assert.equal(provisionCalls[0].password,'123456');
+    assert.equal(calls.filter(call=>call.endpoint.endsWith('/recover')).length,mailBeforeProvision);
 
     await operator.getByText('Phân công dự án', { exact: true }).click();
     await operator.locator('#admin-member [name=project]').selectOption('pr-a');
@@ -589,12 +618,15 @@ async function run() {
     assert.deepEqual(await page.locator('#team-project option').evaluateAll(items => items.map(item => item.value)), ['pr-a']);
     await page.getByText('Tạo tài khoản cho dự án này').click();
     const projectActivation = page.locator('#team-activation');
-    await projectActivation.locator('[name=email]').fill(invited.email);
-    await projectActivation.locator('[name=fullName]').fill(invited.full_name);
-    await projectActivation.locator('[name=code]').fill('457');
+    await projectActivation.locator('[name=email]').fill('fixture-scoped@bidv.com.vn');
+    await projectActivation.locator('[name=fullName]').fill('Tạo sẵn trong dự án');
+    await projectActivation.locator('[name=code]').fill('459');
+    await projectActivation.locator('[name=password]').fill('scoped');
+    await projectActivation.locator('#team-activation-unit').selectOption('Ban QLPTCB');
     await projectActivation.getByRole('button', { name: 'Tạo tài khoản' }).click();
-    await sleepUntilMessage(page, 'Đã gửi liên kết kích hoạt đến email BIDV.');
-    assert.ok(invitations.some(item => item.email === invited.email && item.project_id === 'pr-a'));
+    await sleepUntilMessage(page, 'Đã tạo tài khoản.');
+    assert.ok(provisionCalls.some(item => item.project === 'pr-a' && item.password === 'scoped' && item.unit === 'Ban QLPTCB'));
+    invitations.push({email:invited.email,full_name:invited.full_name,employee_code:invited.requested_employee_code,project_id:'pr-a'});
     await page.locator('#team-add [name=code]').fill('1');
     await page.getByRole('button', { name: 'Thêm vào dự án', exact: true }).click();
     await sleepUntilMessage(page, 'Đã thêm thành viên vào dự án.');
@@ -707,6 +739,31 @@ async function run() {
     await sleepUntilMessage(manager,'Đã cập nhật phân công cho 2 cán bộ.');
     assert.ok(memberships.some(item => item.project_id === 'pr-b' && item.user_id === joined.id));
     assert.ok(memberships.some(item => item.project_id === 'pr-b' && item.user_id === invited.id));
+    const firstLogin = await context.newPage();
+    await firstLogin.goto(base + '/kiem-tra-tai-khoan.html');
+    const loginForm = firstLogin.locator('#login');
+    await loginForm.locator('[name=email]').fill(provisioned.email);
+    await loginForm.locator('[name=password]').fill('123456');
+    await loginForm.getByRole('button',{name:'Đăng nhập'}).click();
+    await firstLogin.getByRole('heading',{name:'Đổi mật khẩu lần đầu'}).waitFor();
+    assert.equal(await firstLogin.locator('#ot-workspace').isVisible(),false);
+    assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),null);
+    await sleepUntilMessage(firstLogin,'Kiểm tra email BIDV để lấy OTP');
+    const firstForm = firstLogin.locator('#set-password');
+    await firstForm.locator('[name=otp]').fill('234567');
+    await firstForm.locator('[name=password]').fill('abc869');
+    await firstForm.getByRole('button',{name:'Lưu mật khẩu'}).click();
+    await sleepUntilMessage(firstLogin,'Đã lưu mật khẩu.');
+    assert.equal(firstPasswordPending,false);
+    await loginForm.locator('[name=password]').fill('abc869');
+    await loginForm.getByRole('button',{name:'Đăng nhập'}).click();
+    await firstLogin.getByRole('button',{name:'Đổi mật khẩu',exact:true}).click();
+    await sleepUntilMessage(firstLogin,'Đã yêu cầu gửi OTP đổi mật khẩu');
+    assert.equal(await firstForm.locator('[name=email]').inputValue(),provisioned.email);
+    await firstForm.getByRole('button',{name:'Quay lại workspace'}).click();
+    await firstLogin.getByRole('heading',{name:'Hồ sơ của tôi'}).waitFor();
+    assert.equal(await firstLogin.evaluate(() => document.documentElement.scrollWidth),390);
+    console.log('PASS provisioning UI: default/custom temporary passwords, no mail on create, OTP and six-character password at first sign-in, and password change button.');
     console.log('PASS Supabase approval UI: auto activation, read-only month grid, bulk review, account editing and searchable multi-assignment.');
     console.log('PASS Supabase mocked: registration, OTP, activation links, password recovery, reload and expiry, user management, project membership, three selectable roles, live OT confirmation, monthly draft, unit history, signing XLSX, inline calendar and locked period, Excel OT, filter, warning and export.');
   } finally {

@@ -1,11 +1,14 @@
-import { createSupabaseClient, normalizeEmail } from '../../src/supabase/client.mjs?v=13';
-import { mountWorkspace } from '../../src/supabase/workspace.js?v=16';
+import { createSupabaseClient, normalizeEmail } from '../../src/supabase/client.mjs?v=14';
+import { mountWorkspace } from '../../src/supabase/workspace.js?v=17';
 
 const api = createSupabaseClient();
 const auth = document.querySelector('#auth');
 const profilePanel = document.querySelector('#profile');
 const workspace = document.querySelector('#ot-workspace');
 const logout = document.querySelector('#logout');
+const changePassword = document.querySelector('#change-password');
+const cancelPassword = document.querySelector('#cancel-password-change');
+const authNav = auth.querySelector('.account-nav');
 const authForms = [...auth.querySelectorAll('form')];
 const register = document.querySelector('#register');
 const signupFields = document.querySelector('#signup-fields');
@@ -20,6 +23,7 @@ let closeWorkspace;
 let busy = false;
 let expiryTimer;
 let passwordSession;
+let accountEmail;
 
 function notice(message = '', isError = false) {
   for (const id of ['status', 'error']) {
@@ -50,6 +54,10 @@ function showForm(id, email) {
   }
   passwordSession = undefined;
   passwordForm.elements.otp.required = true;
+  passwordForm.elements.email.readOnly = false;
+  passwordForm.querySelector('h1').textContent = 'Đặt mật khẩu';
+  authNav.hidden = false;
+  cancelPassword.hidden = true;
   for (const form of authForms) {
     form.reset();
     form.hidden = form.id !== id;
@@ -70,6 +78,8 @@ function clearAccount() {
   profilePanel.hidden = true;
   auth.hidden = false;
   logout.hidden = true;
+  changePassword.hidden = true;
+  accountEmail = undefined;
   showForm('login');
 }
 
@@ -95,6 +105,14 @@ async function showProfile() {
     id: 'eq.' + ownId
   };
   let [profile] = await api.list('ot_profiles', fields);
+  if (profile?.status === 'active' && await api.needsFirstPassword()) {
+    const email = profile.email;
+    api.forget();
+    clearAccount();
+    openPasswordForm(email,'first');
+    notice('Bạn cần xác minh OTP qua email BIDV và đặt mật khẩu mới trước khi sử dụng.');
+    return;
+  }
   let automaticActivationAvailable = false;
   if (profile?.status === 'pending') {
     try {
@@ -126,6 +144,8 @@ async function showProfile() {
   text.textContent = [profile.full_name, profile.email, profile.employee_code || profile.requested_employee_code,
     profile.role === 'admin' ? 'Quản trị hệ thống' : 'Người dùng', (profile.status === 'pending' && automaticActivationAvailable) ? 'Chưa kích hoạt' : statuses[profile.status]].filter(Boolean).join(' · ');
   if (profile.status === 'active') {
+    accountEmail = profile.email;
+    changePassword.hidden = false;
     const mounted = mountWorkspace(workspace, { api, profile, notice, expire });
     closeWorkspace = mounted.close;
     workspace.hidden = false;
@@ -143,7 +163,7 @@ async function run(action) {
   if (busy) return;
   busy = true;
   notice();
-  const buttons = [...document.querySelectorAll('#auth button, #profile button, #logout')];
+  const buttons = [...document.querySelectorAll('#auth button, #profile button, #logout, #change-password')];
   buttons.forEach(button => { button.disabled = true; });
   try {
     await action();
@@ -224,7 +244,10 @@ for (const form of authForms) {
           passwordForm.elements.otp.required = false;
         }
         try {
-          await api.setPassword(passwordSession.token, fields.password);
+          if ([...fields.password].length < 6 || new TextEncoder().encode(fields.password).length > 72) {
+            throw Error('Mật khẩu mới cần từ 6 ký tự và tối đa 72 byte.');
+          }
+          await api.resetPassword(passwordSession.token, fields.password);
         } catch (error) {
           if (error.status === 401) {
             passwordSession = undefined;
@@ -233,7 +256,10 @@ for (const form of authForms) {
           }
           throw error;
         }
+        const ending = api.signOut();
+        clearAccount();
         showForm('login', email);
+        await ending.catch(() => {});
         notice('Đã lưu mật khẩu. Hãy đăng nhập bằng mật khẩu mới.');
       } else if (form === register && !signupOtp.hidden) {
         await api.verify(email, fields.otp);
@@ -246,8 +272,11 @@ for (const form of authForms) {
         register.elements.otp.focus();
         notice('Yêu cầu đăng ký đã được tiếp nhận. Kiểm tra email BIDV để lấy mã OTP.');
       } else {
-        await api.signIn(email, fields.password);
-        await showProfile();
+        if (await api.signInWithTemporaryPassword(email, fields.password)) await showProfile();
+        else {
+          openPasswordForm(email,'first');
+          await sendResetCode(email,'Mật khẩu tạm đã được xác nhận. Kiểm tra email BIDV để lấy OTP và đặt mật khẩu mới.');
+        }
       }
     });
   });
@@ -275,17 +304,50 @@ document.querySelector('#resend').addEventListener('click', () => run(async () =
   notice('Đã yêu cầu gửi lại mã OTP đăng ký.');
 }));
 
+function openPasswordForm(email, mode) {
+  workspace.hidden = true;
+  profilePanel.hidden = true;
+  auth.hidden = false;
+  changePassword.hidden = true;
+  showForm(passwordForm.id,email);
+  passwordForm.elements.email.readOnly = true;
+  passwordForm.querySelector('h1').textContent = mode === 'first' ? 'Đổi mật khẩu lần đầu' : 'Đổi mật khẩu';
+  authNav.hidden = mode === 'change';
+  cancelPassword.hidden = mode !== 'change';
+}
+
+async function sendResetCode(email, message) {
+  await api.sendPasswordReset(email);
+  passwordSession = undefined;
+  passwordForm.elements.otp.required = true;
+  passwordForm.elements.otp.value = '';
+  passwordForm.elements.otp.focus();
+  notice(message);
+}
+
 document.querySelector('#send-password-reset').addEventListener('click', () => {
   if (!passwordForm.elements.email.reportValidity()) return;
+  run(() => sendResetCode(normalizeEmail(passwordForm.elements.email.value),
+    'Nếu tài khoản đủ điều kiện, Supabase sẽ gửi mã đặt lại mật khẩu đến email BIDV.'));
+});
+
+changePassword.addEventListener('click', () => {
+  if (!accountEmail || !api.userId) return;
   run(async () => {
-    const email = normalizeEmail(passwordForm.elements.email.value);
-    await api.sendPasswordReset(email);
-    passwordSession = undefined;
-    passwordForm.elements.otp.required = true;
-    passwordForm.elements.otp.value = '';
-    passwordForm.elements.otp.focus();
-    notice('Nếu tài khoản đủ điều kiện, Supabase sẽ gửi mã đặt lại mật khẩu đến email BIDV.');
+    openPasswordForm(accountEmail,'change');
+    await sendResetCode(accountEmail,'Đã yêu cầu gửi OTP đổi mật khẩu đến email BIDV của bạn.');
   });
+});
+
+cancelPassword.addEventListener('click', () => {
+  if (busy || !api.userId) return;
+  showForm('login');
+  auth.hidden = true;
+  profilePanel.hidden = false;
+  workspace.hidden = !closeWorkspace;
+  changePassword.hidden = false;
+  notice();
+  changePassword.focus();
 });
 
 logout.addEventListener('click', () => run(async () => {

@@ -1,13 +1,20 @@
 -- PostgreSQL fixture for the existing Supabase schema described in docs/supabase.md.
 create role anon;
 create role authenticated;
+create role service_role;
 create schema auth;
 create function auth.uid() returns uuid language sql stable
 as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create function auth.jwt() returns jsonb language sql stable
+as $$ select coalesce(nullif(current_setting('request.jwt.claims', true),''),'{}')::jsonb $$;
 grant usage on schema auth to authenticated, anon;
 
 create table auth.users (
-  id uuid primary key, email text not null, email_confirmed_at timestamptz, raw_user_meta_data jsonb not null default '{}'
+  id uuid primary key, email text not null, email_confirmed_at timestamptz, raw_user_meta_data jsonb not null default '{}',
+  raw_app_meta_data jsonb not null default '{}', encrypted_password text
+);
+create table auth.sessions (
+  id uuid primary key, user_id uuid not null references auth.users(id), created_at timestamptz not null default now()
 );
 create type public.profile_role as enum ('user', 'admin');
 create type public.profile_status as enum ('pending', 'active', 'disabled');

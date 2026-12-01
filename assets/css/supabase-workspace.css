@@ -219,3 +219,5 @@ body {
 #approval-requests dialog :is(h2,p) { margin-bottom:.75rem; }
 #approval-requests dialog .account-actions { margin-bottom:0; }
 @media (max-width: 40rem) { .approval-group-layout { grid-template-columns:1fr; } }
+
+.account-header-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.45rem; }

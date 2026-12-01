@@ -1,36 +1,43 @@
 import { bindMemberPicker, renderMemberPicker } from './member-picker.js';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
-import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=13';
+import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=14';
 import { esc, option, projectOptions, table } from './ui.mjs';
 
 const labels = { pending: 'Chờ duyệt', active: 'Hoạt động', disabled: 'Đã khóa' };
 
-function renderActivationForm(id) {
+function renderProvisionForm(id) {
   return `<form id="${id}">
     <div class="account-grid">
       <label>Họ tên<input name="fullName" maxlength="200" required></label>
       <label>Mã cán bộ<input name="code" inputmode="numeric" maxlength="8" pattern="[0-9]{1,8}" required></label>
       <label>Email BIDV<input name="email" type="email" maxlength="254" required></label>
+      <label>Mật khẩu tạm<input name="password" type="text" value="123456" minlength="6" maxlength="72" autocomplete="off" required></label>
+      ${renderUnitPicker({id:id+'-unit',scope:'provisioned-units',label:'Đơn vị (Ban/TT)'})}
     </div>
     <button class="primary">Tạo tài khoản</button>
   </form>`;
 }
 
-function bindActivationForm(form, project, { action, api, alive, notice, refresh }) {
+function bindProvisionForm(form, project, { action, api, alive, notice, refresh }) {
+  const unitPicker = bindUnitPicker(form.querySelector('select'),{scope:'provisioned-units'});
   form.onsubmit = event => {
     event.preventDefault();
     const fields = new FormData(form);
     action(async () => {
       const fullName = fields.get('fullName').trim();
       if (!fullName) throw Error('Vui lòng nhập họ tên đầy đủ.');
-      await api.inviteUser({
+      const password = fields.get('password');
+      if ([...password].length < 6 || new TextEncoder().encode(password).length > 72) {
+        throw Error('Mật khẩu tạm cần từ 6 ký tự và tối đa 72 byte.');
+      }
+      await api.provisionUser({
         email: normalizeEmail(fields.get('email')), fullName,
-        employeeCode: normalizeEmployeeCode(fields.get('code')), project
+        employeeCode: normalizeEmployeeCode(fields.get('code')), password, unit:unitPicker.finish(), project
       });
       if (!alive()) return;
       form.reset();
       if (refresh) await refresh();
-      if (alive()) notice('Đã gửi liên kết kích hoạt đến email BIDV.');
+      if (alive()) notice('Đã tạo tài khoản. Cán bộ cần xác minh OTP và đổi mật khẩu khi vào lần đầu.');
     });
   };
 }
@@ -80,8 +87,8 @@ export function renderUsers(state) {
       </form>
     </details>` : '<p>Chưa có tài khoản người dùng. Cán bộ có thể tự đăng ký bằng email BIDV.</p>'}
     <details${people.length ? '' : ' open'}><summary>Thêm người dùng</summary>
-      ${updated ? `<p>Cán bộ nhận liên kết kích hoạt và tự đặt mật khẩu qua email BIDV.</p>
-        ${renderActivationForm('user-invitation')}
+      ${updated ? `<p>Tạo sẵn tài khoản. Cán bộ dùng mật khẩu tạm và xác minh OTP qua email BIDV để đặt mật khẩu mới lần đầu.</p>
+        ${renderProvisionForm('user-invitation')}
         ${state.invitations.length ? table(['Chờ kích hoạt', 'Họ tên', 'Mã cán bộ'], state.invitations.map(item => [item.email, item.full_name, item.employee_code])) : ''}
         ${state.invitations.length ? `<form id="cancel-invitation" class="month-actions">
           <label>Tài khoản chờ kích hoạt cần hủy<select name="email" required>
@@ -231,7 +238,7 @@ export function bindUsers(root, state, { submit, action, api, refresh, alive, no
     };
   }
   if (updated) {
-    bindActivationForm(root.querySelector('#user-invitation'), null, { action, api, alive, notice, refresh });
+    bindProvisionForm(root.querySelector('#user-invitation'), null, { action, api, alive, notice, refresh });
     if (state.invitations.length) submit('#cancel-invitation', 'ot_save_user_invitation', fields => ({
       p_email: normalizeEmail(fields.email), p_full_name: null, p_employee_code: null, p_active: false
     }), 'Đã hủy kích hoạt tài khoản.');
@@ -281,15 +288,15 @@ export function bindProjectMembers(root, state, { action, api, alive, notice, ex
       </form>
       <details>
         <summary>Tạo tài khoản cho dự án này</summary>
-        <p>Cán bộ sẽ được thêm vào dự án sau khi kích hoạt qua email BIDV.</p>
-        ${renderActivationForm('team-activation')}
+        <p>Cán bộ được thêm vào dự án ngay và cần đổi mật khẩu khi vào lần đầu.</p>
+        ${renderProvisionForm('team-activation')}
       </details>
       ${rows.length ? `<form id="team-remove" class="month-actions">
         <label>Thành viên cần gỡ<select name="user" required><option value="">Chọn thành viên</option>
         ${rows.map(item => option(item.user_id, item.employee_code + ' · ' + item.full_name)).join('')}</select></label>
         <button>Gỡ khỏi dự án</button>
       </form>` : ''}`;
-    bindActivationForm(roster.querySelector('#team-activation'), project, { action, api, alive, notice });
+    bindProvisionForm(roster.querySelector('#team-activation'), project, { action, api, alive, notice, refresh:load });
     const addForm = roster.querySelector('#team-add');
     const memberPicker = candidates ? bindMemberPicker(addForm,candidates.filter(item => !item.assigned)) : null;
     addForm.onsubmit = event => {

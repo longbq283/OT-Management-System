@@ -8,8 +8,8 @@
   <title>Tài khoản · OT Workspace</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/css/style.css">
-  <link rel="stylesheet" href="./assets/css/supabase-workspace.css?v=13">
-  <script type="module" src="./assets/js/supabase-auth-check.js?v=16"></script>
+  <link rel="stylesheet" href="./assets/css/supabase-workspace.css?v=14">
+  <script type="module" src="./assets/js/supabase-auth-check.js?v=17"></script>
 </head>
 <body>
   <header class="account-header">
@@ -18,7 +18,10 @@
         <span class="account-mark" aria-hidden="true">OT</span>
         <strong>OT Workspace</strong>
       </div>
-      <button id="logout" type="button" hidden>Đăng xuất</button>
+      <div class="account-header-actions">
+        <button id="change-password" type="button" hidden>Đổi mật khẩu</button>
+        <button id="logout" type="button" hidden>Đăng xuất</button>
+      </div>
     </div>
   </header>
   <main class="account-main">
@@ -42,7 +45,7 @@
         <fieldset id="signup-fields">
           <label>Họ tên đầy đủ<input name="fullName" autocomplete="name" maxlength="200" required></label>
           <label>Mã cán bộ<input name="employeeCode" inputmode="numeric" pattern="[0-9]{1,8}" maxlength="8" required></label>
-          <label>Mật khẩu<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+          <label>Mật khẩu<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
         </fieldset>
         <fieldset id="signup-otp" hidden disabled>
           <label>Mã OTP đăng ký<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required></label>
@@ -55,19 +58,20 @@
         </div>
       </form>
       <form id="set-password" class="account-card" hidden>
-        <h1>Đặt mật khẩu</h1>
+        <h1 id="password-heading">Đặt mật khẩu</h1>
         <label>Email BIDV<input name="email" type="email" autocomplete="email" required></label>
         <label>Mã OTP<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required></label>
-        <label>Mật khẩu mới<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Mật khẩu mới<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
         <div class="account-actions">
           <button class="primary">Lưu mật khẩu</button>
           <button type="button" id="send-password-reset">Gửi mã đặt lại mật khẩu</button>
+          <button type="button" id="cancel-password-change" hidden>Quay lại workspace</button>
         </div>
       </form>
       <form id="activate-account" class="account-card" hidden>
         <h1>Kích hoạt tài khoản</h1>
         <p>Đặt mật khẩu để kích hoạt tài khoản OT Workspace của bạn.</p>
-        <label>Mật khẩu mới<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Mật khẩu mới<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
         <button class="primary">Kích hoạt tài khoản</button>
       </form>
       <a class="legacy-link" href="./?legacy=1#/backup">Mở bản cục bộ để sao lưu dữ liệu cũ</a>
