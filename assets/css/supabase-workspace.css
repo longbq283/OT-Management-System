@@ -212,6 +212,8 @@ body {
 .member-picker-selection { margin-top:.6rem; }
 .project-account-picker { border:1px solid var(--ot-line); border-radius:.55rem; padding:.65rem .8rem; }
 .project-account-picker [data-picked-count] { color:#456256; font-weight:500; }
+fieldset.project-account-picker { min-inline-size:0; margin:.5rem 0 .75rem; overflow-wrap:anywhere; }
+.project-account-picker legend { padding:0 .3rem; color:var(--ot-green); font-weight:600; }
 .provision-projects { min-width:0; margin:.65rem 0 .9rem; padding:0; border:0; }
 .provision-projects legend { padding:0; margin-bottom:.4rem; font-weight:650; }
 .provision-projects [data-project-count] { margin-left:.45rem; font-size:.86rem; font-weight:400; }

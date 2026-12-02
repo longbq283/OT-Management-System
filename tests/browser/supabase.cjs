@@ -428,8 +428,8 @@ async function run() {
 
     await operator.getByText('Phân công dự án', { exact: true }).click();
     const legacyAssignment = operator.locator('#admin-member');
+    assert.equal(await legacyAssignment.locator('[data-member-search]').isVisible(), true);
     await legacyAssignment.locator('[name=project]').selectOption('pr-a');
-    await legacyAssignment.locator('summary').click();
     await legacyAssignment.locator('[data-member-search]').fill('can bo gia lap');
     await legacyAssignment.getByRole('checkbox', { name: /Cán bộ giả lập/ }).check();
     await legacyAssignment.getByRole('button', { name: 'Lưu phân công' }).click();
@@ -780,10 +780,14 @@ async function run() {
     await manager.getByText('Phân công dự án',{exact:true}).click();
     const assignment = manager.locator('#admin-member');
     await assignment.locator('[name=project]').selectOption('pr-b');
-    await assignment.locator('summary').click();
     const memberSearch = assignment.locator('[data-member-search]');
     await memberSearch.fill('nguyen minh chau');
-    await assignment.getByRole('checkbox',{name:/Nguyễn Minh Châu/}).check();
+    const chau = assignment.getByRole('checkbox',{name:/Nguyễn Minh Châu/});
+    await chau.check();
+    await assignment.getByRole('button',{name:'Bỏ chọn Nguyễn Minh Châu'}).click();
+    assert.equal(await chau.isChecked(),false);
+    assert.equal(await memberSearch.evaluate(input => input === document.activeElement),true);
+    await chau.check();
     await memberSearch.fill('00000457');
     await assignment.getByRole('checkbox',{name:/00000457/}).check();
     await assignment.getByRole('button',{name:'Lưu phân công'}).click();

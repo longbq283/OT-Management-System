@@ -2,12 +2,14 @@ import { esc } from './ui.mjs';
 
 const searchKey = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').trim();
 
-export function renderMemberPicker({ accounts = false } = {}) {
-  return `<details class="member-picker${accounts ? ' project-account-picker' : ''}">
-    <summary>${accounts ? 'Tài khoản cán bộ' : 'Cán bộ'} · <span data-picked-count aria-live="polite">0 đã chọn</span></summary>
+export function renderMemberPicker({ accounts = false, inline = false } = {}) {
+  const container = inline ? 'fieldset' : 'details';
+  const title = inline ? 'legend' : 'summary';
+  return `<${container} class="member-picker${accounts ? ' project-account-picker' : ''}">
+    <${title}>${accounts ? 'Tài khoản cán bộ' : 'Cán bộ'} · <span data-picked-count aria-live="polite">0 đã chọn</span></${title}>
     <label>${accounts ? 'Tìm theo họ tên, mã cán bộ hoặc email' : 'Tìm theo tên hoặc mã cán bộ'}<input type="search" data-member-search></label>
     <div data-member-options class="member-picker-options" role="group" aria-label="Danh sách cán bộ"></div>
-  </details><div class="account-actions member-picker-selection" data-member-selection></div>`;
+  </${container}><div class="account-actions member-picker-selection" data-member-selection></div>`;
 }
 
 export function bindMemberPicker(parent, people, initiallySelected = []) {
@@ -23,7 +25,7 @@ export function bindMemberPicker(parent, people, initiallySelected = []) {
       selected.delete(button.dataset.remove);
       updateSelection();
       showResults();
-      parent.querySelector('.member-picker summary').focus();
+      (parent.querySelector('.member-picker summary') ?? search).focus();
     };
   }
   function showResults() {

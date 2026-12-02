@@ -1,4 +1,4 @@
-import { bindMemberPicker, bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=2';
+import { bindMemberPicker, bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=3';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=15';
 import { esc, option, projectOptions, table } from './ui.mjs';
@@ -138,7 +138,7 @@ export function renderUsers(state) {
           <label>Dự án<select name="project" required><option value="">Chọn dự án</option>${projectOptions(state.projects)}</select></label>
           <label>Thao tác<select name="active"><option value="true">Thêm vào dự án</option><option value="false">Gỡ khỏi dự án</option></select></label>
         </div>
-        ${renderMemberPicker({ accounts: true })}
+        ${renderMemberPicker({ accounts: true, inline: true })}
         <button class="primary">Lưu phân công</button>
       </form>
     </details>
