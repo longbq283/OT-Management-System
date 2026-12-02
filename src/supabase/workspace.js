@@ -1,6 +1,6 @@
 import { approvalPane, groupPane, mountApproval, mountApprovalGroups } from './approvals.js';
-import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=11';
-import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=8';
+import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=12';
+import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=9';
 import { renderCalendar, renderCalendarPeriod } from './calendar.js?v=7';
 import { defaultLimit, durationMinutes, durationValue } from './month-grid.js?v=7';
 import { bindMigration } from './migration.js?v=7';
@@ -198,7 +198,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       });
       if (state.calendars === null) bindPeriodAdmin(submit, findPeriod);
       if (central) {
-        bindAdmin(root, state, submit);
+        bindAdmin(root, state, { submit, action, api, refresh, alive, notice });
         bindUsers(root, state, { submit, action, api, refresh, alive, notice });
         bindMigration(root, state, options);
       }

@@ -1,3 +1,4 @@
+import { bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=2';
 import { option, projectOptions, table } from './ui.mjs';
 
 export function renderAdmin(state) {
@@ -31,22 +32,20 @@ export function renderAdmin(state) {
 
 export function renderProjectPermissions(state) {
   const projects = projectOptions(state.projects);
-  const assignable = state.profiles.filter(profile => profile.employee_code)
-    .map(profile => option(profile.id, profile.employee_code + ' · ' + profile.full_name)).join('');
   const profileName = id => state.profiles.find(profile => profile.id === id)?.full_name || id;
   const projectName = id => state.projects.find(project => project.id === id)?.code || id;
   return `<section class="account-card">
     <h2>Phân quyền quản trị dự án</h2>
       ${state.projectAdmins === null ? '<p>Áp dụng migration quản trị dự án trong Supabase để dùng chức năng này.</p>' : `
-        <p class="account-muted">Duyệt tài khoản trước khi cấp quyền. Người được cấp quyền chọn Quản trị dự án sau khi đăng nhập để tự sửa lịch và mở hoặc khóa kỳ.</p>
+        <p class="account-muted">Người được cấp quyền chọn Quản trị dự án sau khi đăng nhập để sửa lịch và mở hoặc khóa kỳ.</p>
         ${table(['Dự án', 'Cán bộ', 'Quyền'], state.projectAdmins.map(grant => [
           projectName(grant.project_id), profileName(grant.user_id), grant.active ? 'Quản trị dự án' : 'Đã thu hồi']))}
         <form id="admin-project-role">
           <div class="account-grid">
             <label>Dự án<select name="project" required><option value="">Chọn dự án</option>${projects}</select></label>
-            <label>Tài khoản<select name="user" required><option value="">Chọn tài khoản</option>${assignable}</select></label>
             <label>Quyền<select name="active"><option value="true">Cấp quyền</option><option value="false">Thu hồi quyền</option></select></label>
           </div>
+          ${renderMemberPicker({ accounts: true })}
           <button class="primary">Lưu quyền quản trị dự án</button>
         </form>`}
   </section>`;
@@ -74,7 +73,7 @@ export function renderPeriodAdmin(state, managedProjects) {
     </details>`;
 }
 
-export function bindAdmin(root, state, submit) {
+export function bindAdmin(root, state, { submit, ...options }) {
   const projectForm = root.querySelector('#admin-project');
   projectForm.elements.project.onchange = () => {
     const item = state.projects.find(project => project.id === projectForm.elements.project.value);
@@ -86,9 +85,7 @@ export function bindAdmin(root, state, submit) {
     p_description: fields.description, p_active: fields.active === 'true'
   }), 'Đã lưu dự án.');
   if (state.projectAdmins !== null) {
-    submit('#admin-project-role', 'ot_set_project_admin', fields => ({
-      p_project: fields.project, p_user: fields.user, p_active: fields.active === 'true'
-    }), 'Đã cập nhật quyền quản trị dự án.');
+    bindProjectAccountPicker(root.querySelector('#admin-project-role'), state, options, { projectAdmin: true });
   }
 }
 

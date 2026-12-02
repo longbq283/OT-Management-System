@@ -38,6 +38,7 @@ let networkError = false;
 let duplicate = false;
 let signupFailure;
 let managedFixture = false;
+let rejectProjectAdminFor;
 const joined = { id:'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', email:'fixture-join@bidv.com.vn',
   full_name:'Nguyễn Minh Châu', requested_employee_code:'00000458', employee_code:null, role:'user', status:'pending' };
 const approvalRows = [1,2].map(id => ({id,state:'pending',group:'Nhóm giả lập',days:Array(30).fill('NT'),
@@ -140,8 +141,10 @@ async function routeRequest(route) {
   }
   if (endpoint.endsWith('/ot_profiles')) {
     const id = url.searchParams.get('id');
+    const people = [account, admin, ...(managedFixture ? [invited, joined] : [])];
+    if (provisionCalls.some(call => call.email === provisioned.email)) people.push(provisioned);
     return send(id ? [account, admin, invited, joined, provisioned].filter(user => id === 'eq.' + user.id)
-      : managedFixture ? [account,admin,invited,joined] : [account,admin]);
+      : people);
   }
   const inScope = (field, value) => {
     const filter = url.searchParams.get(field);
@@ -200,6 +203,7 @@ async function routeRequest(route) {
   }
   if (endpoint.endsWith('/ot_set_project_admin')) {
     assert.equal(actor, admin);
+    if (fields.p_user === rejectProjectAdminFor) return send({ code: 'P0001', message: 'OT_INVALID' }, 400);
     const existing = projectAdmins.find(grant => grant.project_id === fields.p_project && grant.user_id === fields.p_user);
     if (existing) existing.active = fields.p_active;
     else projectAdmins.push({ project_id: fields.p_project, user_id: fields.p_user, active: fields.p_active });
@@ -423,10 +427,13 @@ async function run() {
     assert.equal(calls.filter(call=>call.endpoint.endsWith('/recover')).length,mailBeforeProvision);
 
     await operator.getByText('Phân công dự án', { exact: true }).click();
-    await operator.locator('#admin-member [name=project]').selectOption('pr-a');
-    await operator.locator('#admin-member [name=user]').selectOption(account.id);
-    await operator.locator('#admin-member button').click();
-    await sleepUntilMessage(operator, 'Đã lưu phân công.');
+    const legacyAssignment = operator.locator('#admin-member');
+    await legacyAssignment.locator('[name=project]').selectOption('pr-a');
+    await legacyAssignment.locator('summary').click();
+    await legacyAssignment.locator('[data-member-search]').fill('can bo gia lap');
+    await legacyAssignment.getByRole('checkbox', { name: /Cán bộ giả lập/ }).check();
+    await legacyAssignment.getByRole('button', { name: 'Lưu phân công' }).click();
+    await sleepUntilMessage(operator, 'Đã cập nhật phân công cho 1 cán bộ.');
 
     await page.goto(base + '/kiem-tra-tai-khoan.html#nhap-ot');
     await login(page, account);
@@ -602,9 +609,16 @@ async function run() {
     const grantForm = operator.locator('#admin-project-role');
     await operator.getByRole('heading', { name: 'Phân quyền quản trị dự án', exact: true }).waitFor();
     await grantForm.locator('[name=project]').selectOption('pr-a');
-    await grantForm.locator('[name=user]').selectOption(account.id);
-    await grantForm.getByRole('button').click();
-    await sleepUntilMessage(operator, 'Đã cập nhật quyền quản trị dự án.');
+    await grantForm.locator('summary').click();
+    const grantSearch = grantForm.locator('[data-member-search]');
+    await grantSearch.fill(account.email);
+    await grantForm.getByRole('checkbox', { name: /Cán bộ giả lập/ }).check();
+    await grantSearch.fill(provisioned.employee_code);
+    await grantForm.getByRole('checkbox', { name: /Cán bộ tạo sẵn/ }).check();
+    assert.equal(await grantForm.locator('[data-picked-count]').innerText(), '2 đã chọn');
+    await grantForm.getByRole('button', { name: 'Lưu quyền quản trị dự án' }).click();
+    await sleepUntilMessage(operator, 'Đã cập nhật quyền quản trị dự án cho 2 cán bộ.');
+    assert.ok(projectAdmins.some(grant => grant.project_id === 'pr-a' && grant.user_id === provisioned.id && grant.active));
 
     await page.locator('#logout').click();
     await sleepUntilMessage(page, 'Đã đăng xuất');
@@ -675,10 +689,22 @@ async function run() {
     assert.equal(signingSheet.C13.v, 'Lập bảng');
 
     await grantForm.locator('[name=project]').selectOption('pr-a');
-    await grantForm.locator('[name=user]').selectOption(account.id);
     await grantForm.locator('[name=active]').selectOption('false');
-    await grantForm.getByRole('button').click();
-    await sleepUntilMessage(operator, 'Đã cập nhật quyền quản trị dự án.');
+    await grantForm.locator('summary').click();
+    await grantForm.getByRole('checkbox', { name: /Cán bộ giả lập/ }).check();
+    await grantForm.getByRole('checkbox', { name: /Cán bộ tạo sẵn/ }).check();
+    rejectProjectAdminFor = provisioned.id;
+    await grantForm.getByRole('button', { name: 'Lưu quyền quản trị dự án' }).click();
+    await sleepUntilMessage(operator, 'Đã cập nhật quyền quản trị dự án cho 1/2 cán bộ.');
+    rejectProjectAdminFor = undefined;
+    await grantForm.locator('[name=project]').selectOption('pr-a');
+    await grantForm.locator('[name=active]').selectOption('false');
+    await grantForm.locator('summary').click();
+    assert.equal(await grantForm.getByRole('checkbox', { name: /Cán bộ giả lập/ }).count(), 0);
+    await grantForm.getByRole('checkbox', { name: /Cán bộ tạo sẵn/ }).check();
+    await grantForm.getByRole('button', { name: 'Lưu quyền quản trị dự án' }).click();
+    await sleepUntilMessage(operator, 'Đã cập nhật quyền quản trị dự án cho 1 cán bộ.');
+    assert.ok(projectAdmins.some(grant => grant.project_id === 'pr-a' && grant.user_id === provisioned.id && !grant.active));
     await page.locator('#refresh-ot').click();
     await page.locator('[data-role=project]').waitFor({ state: 'detached' });
     await page.getByText('Quản trị dự án · Chưa được cấp quyền', { exact: true }).waitFor();

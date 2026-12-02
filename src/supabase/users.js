@@ -1,4 +1,4 @@
-import { bindMemberPicker, renderMemberPicker } from './member-picker.js';
+import { bindMemberPicker, bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=2';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=15';
 import { esc, option, projectOptions, table } from './ui.mjs';
@@ -83,8 +83,6 @@ export function renderUsers(state) {
   const managed = Boolean(state.approvalAccess);
   const people = state.profiles.filter(profile => profile.role === 'user' && !profile.deleted_at);
   const accounts = people.map(profile => option(profile.id, profile.full_name + ' · ' + profile.email)).join('');
-  const assignable = state.profiles.filter(profile => profile.employee_code && !profile.deleted_at)
-    .map(profile => option(profile.id, profile.employee_code + ' · ' + profile.full_name)).join('');
   const person = id => state.profiles.find(profile => profile.id === id)?.full_name || id;
   const project = id => state.projects.find(item => item.id === id)?.code || id;
   const updated = state.invitations !== null;
@@ -138,10 +136,9 @@ export function renderUsers(state) {
       <form id="admin-member">
         <div class="account-grid">
           <label>Dự án<select name="project" required><option value="">Chọn dự án</option>${projectOptions(state.projects)}</select></label>
-          ${managed ? '' : `<label>Tài khoản<select name="user" required><option value="">Chọn tài khoản</option>${assignable}</select></label>`}
           <label>Thao tác<select name="active"><option value="true">Thêm vào dự án</option><option value="false">Gỡ khỏi dự án</option></select></label>
         </div>
-        ${managed ? renderMemberPicker() : ''}
+        ${renderMemberPicker({ accounts: true })}
         <button class="primary">Lưu phân công</button>
       </form>
     </details>
@@ -204,31 +201,6 @@ function bindAccountEditor(root,state,{ action,api,refresh,alive,notice }) {
   };
 }
 
-function bindBulkAssignment(form,state,{ action,api,refresh,alive,notice }) {
-  const project = form.elements.project;
-  const active = form.elements.active;
-  let picker;
-  function renderPicker() {
-    const members = new Set(state.memberships.filter(item => item.project_id === project.value && item.active).map(item => item.user_id));
-    const add = active.value === 'true';
-    const people = project.value ? state.profiles.filter(item => item.status === 'active' && item.employee_code &&
-      !item.deleted_at && members.has(item.id) !== add).map(item => ({...item,user_id:item.id})) : [];
-    picker = bindMemberPicker(form,people);
-  }
-  project.onchange = active.onchange = renderPicker;
-  renderPicker();
-  form.onsubmit = event => {
-    event.preventDefault();
-    const users = picker.values();
-    if (!users.length) return notice('Chọn ít nhất một cán bộ.',true);
-    void action(async () => {
-      await api.rpc('ot_set_members',{p_project:project.value,p_users:users,p_active:active.value === 'true'});
-      await refresh();
-      if (alive()) notice('Đã cập nhật phân công cho ' + users.length + ' cán bộ.');
-    });
-  };
-}
-
 export function bindUsers(root, state, { submit, action, api, refresh, alive, notice }) {
   bindAccountEditor(root,state,{action,api,refresh,alive,notice});
   const form = root.querySelector('#admin-profile');
@@ -278,10 +250,7 @@ export function bindUsers(root, state, { submit, action, api, refresh, alive, no
       p_email: normalizeEmail(fields.email), p_full_name: null, p_employee_code: null, p_active: false
     }), 'Đã hủy kích hoạt tài khoản.');
   }
-  if (state.approvalAccess) bindBulkAssignment(root.querySelector('#admin-member'),state,{action,api,refresh,alive,notice});
-  else submit('#admin-member', 'ot_set_member', fields => ({
-    p_user: fields.user, p_project: fields.project, p_active: fields.active === 'true'
-  }), 'Đã lưu phân công.');
+  bindProjectAccountPicker(root.querySelector('#admin-member'), state, { action, api, refresh, alive, notice });
 }
 
 export function renderProjectMembers(state) {
