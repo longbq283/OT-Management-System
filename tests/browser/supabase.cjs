@@ -20,6 +20,7 @@ const provisioned = { id:'ffffffff-ffff-ffff-ffff-ffffffffffff', email:'fixture-
   full_name:'Cán bộ tạo sẵn', employee_code:'00000456', role:'user', status:'active' };
 const provisionCalls = [];
 let firstPasswordPending = true;
+let allowPasswordGrantBeforeSetup = false;
 let permanentPassword;
 let recoveryEmail;
 const projects = [{ id: 'pr-a', code: 'A', name: 'Dự án giả lập A', status: 'active' },
@@ -109,6 +110,7 @@ async function routeRequest(route) {
   if (endpoint.endsWith('/verify')) return fields.token === '123456' ? send(session(account)) : send({ error_code: 'otp_expired' }, 403);
   if (endpoint.endsWith('/token')) {
     if (fields.email === provisioned.email) {
+      if (allowPasswordGrantBeforeSetup && firstPasswordPending && fields.password === '123456') return send(session(provisioned));
       if (fields.password !== permanentPassword) return send({error_code:'invalid_credentials'},400);
       const result = session(provisioned);
       if (verifyCurrentFixture) result.access_token = 'fixture-current-password-check';
@@ -805,14 +807,27 @@ async function run() {
     const firstLogin = await context.newPage();
     await firstLogin.goto(base + '/kiem-tra-tai-khoan.html');
     const loginForm = firstLogin.locator('#login');
-    await loginForm.locator('[name=email]').fill(provisioned.email);
-    await loginForm.locator('[name=password]').fill('123456');
-    await loginForm.getByRole('button',{name:'Đăng nhập'}).click();
-    await firstLogin.getByRole('heading',{name:'Đổi mật khẩu lần đầu'}).waitFor();
-    assert.equal(await firstLogin.locator('#ot-workspace').isVisible(),false);
-    assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),null);
-    await sleepUntilMessage(firstLogin,'Kiểm tra email BIDV để lấy OTP');
     const firstForm = firstLogin.locator('#set-password');
+    async function signInForFirstPassword() {
+      const start = calls.length;
+      await loginForm.locator('[name=email]').fill(provisioned.email);
+      await loginForm.locator('[name=password]').fill('123456');
+      await loginForm.getByRole('button',{name:'Đăng nhập'}).click();
+      await firstLogin.getByRole('heading',{name:'Đổi mật khẩu lần đầu',exact:true}).waitFor();
+      await sleepUntilMessage(firstLogin,'Kiểm tra email BIDV để lấy OTP');
+      assert.equal(await firstLogin.locator('#ot-workspace').isVisible(),false);
+      assert.equal(await firstLogin.locator('#change-password').isVisible(),false);
+      assert.equal(await firstLogin.locator('.account-nav').isVisible(),false);
+      assert.equal(await firstForm.locator('[name=otp]').isVisible(),true);
+      assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),null);
+      assert.deepEqual(calls.slice(start).filter(call => call.endpoint.endsWith('/recover')).map(call => call.fields.email),[provisioned.email]);
+    }
+    allowPasswordGrantBeforeSetup = true;
+    await signInForFirstPassword();
+    await firstForm.getByRole('button',{name:'Quay lại đăng nhập'}).click();
+    await loginForm.waitFor();
+    allowPasswordGrantBeforeSetup = false;
+    await signInForFirstPassword();
     await firstForm.locator('[name=otp]').fill('234567');
     await firstForm.locator('[name=password]').fill('abc869');
     await firstForm.getByRole('button',{name:'Lưu mật khẩu'}).click();
