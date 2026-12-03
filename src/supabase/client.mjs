@@ -81,9 +81,26 @@ function signupServerMessage(response, result, code) {
     message = 'Supabase gặp lỗi ở bước kiểm tra trước khi tạo tài khoản. Quản trị viên cần kiểm tra Auth Hook và Auth Logs.';
   }
 
-  const requestId = response.headers.get('sb-request-id') ?? response.headers.get('x-request-id');
-  return message + ' (HTTP ' + response.status + ')' +
-    (requestId && /^[a-zA-Z0-9_-]{8,128}$/.test(requestId) ? ' Mã yêu cầu: ' + requestId + '.' : '');
+  return message + ' (HTTP ' + response.status + ')' + authRequestReference(response);
+}
+
+function authRequestReference(response) {
+  const id = response.headers.get('sb-request-id') ?? response.headers.get('x-request-id');
+  return id && /^[a-zA-Z0-9_-]{8,128}$/.test(id) ? ' Mã yêu cầu: ' + id + '.' : '';
+}
+
+function recoveryRequestMessage(response, result, code) {
+  if (response.status === 429 || code === 'over_email_send_rate_limit') {
+    const details = String(result?.msg ?? result?.message ?? '');
+    const header = response.headers.get('retry-after');
+    const delay = /^\d+$/.test(header ?? '') ? Number(header) : Number(details.match(/after (\d+) seconds?/i)?.[1]);
+    const wait = delay > 0 ? 'Hãy chờ ' + delay + ' giây rồi thử lại.' : 'Hãy chờ trước khi thử lại.';
+    return 'Supabase đang giới hạn gửi OTP. ' + wait + authRequestReference(response);
+  }
+  if (response.status >= 500) {
+    return 'Supabase gặp lỗi khi yêu cầu gửi OTP. Quản trị viên có thể kiểm tra POST /recover trong Auth Logs. (HTTP ' +
+      response.status + ')' + authRequestReference(response);
+  }
 }
 
 function missingProvisioning(error) {
@@ -139,9 +156,9 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       const code = result?.error_code ?? result?.code;
       const key = Object.hasOwn(errorMessages, result?.message) ? result.message : code;
       const message = Object.hasOwn(errorMessages, key) ? errorMessages[key] : undefined;
-      const signupFailure = path === '/auth/v1/signup' && response.status >= 500
-        ? signupServerMessage(response, result, code) : undefined;
-      const error = Error(signupFailure ?? message ?? (response.status === 401
+      const emailFailure = path === '/auth/v1/recover' ? recoveryRequestMessage(response, result, code)
+        : path === '/auth/v1/signup' && response.status >= 500 ? signupServerMessage(response, result, code) : undefined;
+      const error = Error(emailFailure ?? message ?? (response.status === 401
         ? 'Phiên đã hết hạn. Vui lòng đăng nhập lại.'
         : 'Supabase không xử lý được yêu cầu (HTTP ' + response.status + ').'));
       error.status = response.status;
@@ -180,9 +197,10 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
     async verify(email, token) { await auth('verify', { email, token, type: 'signup' }, { signIn: true }); },
     async resend(email) { await auth('resend', { email, type: 'signup' }); },
     async sendPasswordReset(email) { await auth('recover', { email }); },
-    async verifyPasswordCode(email, token) {
+    async verifyPasswordCode(email, token, expectedUserId) {
       const result = await auth('verify', { email, token, type: 'recovery' });
       if (!result?.access_token) throw Error('Supabase chưa cấp phiên đặt mật khẩu.');
+      if (expectedUserId && result.user?.id !== expectedUserId) throw Error('Mã OTP không thuộc tài khoản đang đăng nhập.');
       return result.access_token;
     },
     async verifyActivation(tokenHash) {
@@ -194,6 +212,20 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       await request('/auth/v1/user', { method: 'PUT', token, body: { password } });
     },
     async signIn(email, password) { await auth('token?grant_type=password', { email, password }, { signIn: true }); },
+    async verifyCurrentPassword(email, password) {
+      const current = currentSession();
+      const result = await auth('token?grant_type=password', { email, password }).catch(error => {
+        if (error.code === 'invalid_credentials') throw Error('Mật khẩu hiện tại không đúng.');
+        throw error;
+      });
+      // Close the password-check session without replacing or revoking the workspace session.
+      if (result?.access_token && result.access_token !== current.token) {
+        void auth('logout?scope=local', undefined, { token: result.access_token }).catch(() => {});
+      }
+      if (current !== currentSession() || !result?.access_token || result.user?.id !== current.id) {
+        throw Error('Không xác minh được mật khẩu của tài khoản đang đăng nhập.');
+      }
+    },
     async signInWithTemporaryPassword(email, password) {
       try {
         await auth('token?grant_type=password', { email, password }, { signIn: true });

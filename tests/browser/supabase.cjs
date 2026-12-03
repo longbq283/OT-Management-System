@@ -37,6 +37,8 @@ const passwordSetupToken = 'fixture-password-setup';
 let networkError = false;
 let duplicate = false;
 let signupFailure;
+let recoveryFailure;
+let verifyCurrentFixture = false;
 let managedFixture = false;
 let rejectProjectAdminFor;
 const joined = { id:'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', email:'fixture-join@bidv.com.vn',
@@ -81,14 +83,16 @@ async function routeRequest(route) {
     firstPasswordPending = false;
     return send(true);
   }
-  if (endpoint.endsWith('/recover')) return send({});
+  if (endpoint.endsWith('/recover')) return recoveryFailure
+    ? send(recoveryFailure.body, recoveryFailure.status) : send({});
   if (endpoint.endsWith('/verify') && fields.type === 'invite') {
     assert.equal(fields.token_hash, activationHash);
     return send({ access_token: passwordSetupToken, user: { email: invited.email } });
   }
   if (endpoint.endsWith('/verify') && fields.type === 'recovery') {
     recoveryEmail = fields.email;
-    return fields.token === '234567' ? send({ access_token: passwordSetupToken }) : send({ error_code: 'otp_expired' }, 403);
+    const user = [invited, provisioned].find(person => person.email === recoveryEmail);
+    return fields.token === '234567' ? send({ access_token: passwordSetupToken, user }) : send({ error_code: 'otp_expired' }, 403);
   }
   if (endpoint.endsWith('/auth/v1/user') && req.method() === 'PUT') {
     assert.equal(token, passwordSetupToken);
@@ -104,8 +108,12 @@ async function routeRequest(route) {
   if (endpoint.endsWith('/resend')) return send({});
   if (endpoint.endsWith('/verify')) return fields.token === '123456' ? send(session(account)) : send({ error_code: 'otp_expired' }, 403);
   if (endpoint.endsWith('/token')) {
-    if (fields.email === provisioned.email) return fields.password === permanentPassword
-      ? send(session(provisioned)) : send({error_code:'invalid_credentials'},400);
+    if (fields.email === provisioned.email) {
+      if (fields.password !== permanentPassword) return send({error_code:'invalid_credentials'},400);
+      const result = session(provisioned);
+      if (verifyCurrentFixture) result.access_token = 'fixture-current-password-check';
+      return send(result);
+    }
     return send(session([admin,account,missing,invited,joined].find(user => user.email === fields.email)));
   }
   if (endpoint.endsWith('/logout')) return route.fulfill({ status: 204 });
@@ -812,10 +820,71 @@ async function run() {
     assert.equal(firstPasswordPending,false);
     await loginForm.locator('[name=password]').fill('abc869');
     await loginForm.getByRole('button',{name:'Đăng nhập'}).click();
-    await firstLogin.getByRole('button',{name:'Đổi mật khẩu',exact:true}).click();
-    await sleepUntilMessage(firstLogin,'Đã yêu cầu gửi OTP đổi mật khẩu');
-    assert.equal(await firstForm.locator('[name=email]').inputValue(),provisioned.email);
-    await firstForm.getByRole('button',{name:'Quay lại workspace'}).click();
+    const openChange = firstLogin.getByRole('button',{name:'Đổi mật khẩu',exact:true});
+    await openChange.waitFor();
+    const sessionBeforeChange = await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session'));
+    const changeStart = calls.length;
+    await openChange.click();
+    const changeForm = firstLogin.locator('#change-account-password');
+    const currentPassword = changeForm.getByLabel('Mật khẩu hiện tại');
+    const changeOtp = changeForm.getByLabel('Mã OTP');
+    const sendChangeOtp = changeForm.getByRole('button',{name:'Gửi OTP',exact:true});
+    assert.equal(await changeForm.getByLabel('Email BIDV').inputValue(),provisioned.email);
+    assert.equal(await changeForm.getByLabel('Email BIDV').isEditable(),false);
+    assert.equal(await changeOtp.isVisible(),false);
+    assert.equal(calls.slice(changeStart).some(call => /\/(token|recover)$/.test(call.endpoint)),false);
+    await sendChangeOtp.click();
+    assert.equal(calls.slice(changeStart).some(call => call.endpoint.endsWith('/recover')),false);
+    await currentPassword.fill('wrong-password');
+    await sendChangeOtp.click();
+    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại không đúng.');
+    assert.equal(calls.slice(changeStart).some(call => call.endpoint.endsWith('/recover')),false);
+    assert.equal(await currentPassword.inputValue(),'');
+
+    verifyCurrentFixture = true;
+    recoveryFailure = {status:429,body:{error_code:'over_email_send_rate_limit',
+      msg:'For security purposes, you can only request this after 34 seconds.'}};
+    await currentPassword.fill('abc869');
+    await sendChangeOtp.click();
+    await sleepUntilMessage(firstLogin,'Hãy chờ 34 giây rồi thử lại.');
+    assert.equal(await changeOtp.isVisible(),false);
+    assert.match(await firstLogin.locator('#error').innerText(),/fixture-request-id/);
+    assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),sessionBeforeChange);
+
+    recoveryFailure = undefined;
+    const beforeSend = calls.length;
+    await currentPassword.fill('abc869');
+    await sendChangeOtp.click();
+    await sleepUntilMessage(firstLogin,'Supabase đã tiếp nhận yêu cầu gửi OTP.');
+    const sendCalls = calls.slice(beforeSend).filter(call => /\/(token|recover)$/.test(call.endpoint));
+    assert.deepEqual(sendCalls.map(call => call.endpoint.split('/').at(-1)),['token','recover']);
+    assert.equal(sendCalls[1].fields.email,provisioned.email);
+    assert.equal(await currentPassword.isVisible(),false);
+    assert.equal(await changeOtp.evaluate(el => el === document.activeElement),true);
+
+    recoveryFailure = {status:500,body:{error_code:'unexpected_failure',msg:'Error sending recovery email'}};
+    await changeForm.getByRole('button',{name:'Gửi lại OTP'}).click();
+    await sleepUntilMessage(firstLogin,'POST /recover trong Auth Logs');
+    assert.equal(await changeOtp.isVisible(),true);
+    recoveryFailure = undefined;
+    const newPassword = changeForm.getByLabel('Mật khẩu mới');
+    const saveChange = changeForm.getByRole('button',{name:'Lưu mật khẩu'});
+    await changeOtp.fill('000001');
+    await newPassword.fill('def987');
+    await saveChange.click();
+    await sleepUntilMessage(firstLogin,'Mã OTP không đúng hoặc đã hết hạn');
+    assert.equal(permanentPassword,'abc869');
+    await changeOtp.fill('234567');
+    await newPassword.fill('def987');
+    await saveChange.click();
+    await sleepUntilMessage(firstLogin,'Đã lưu mật khẩu.');
+    assert.equal(permanentPassword,'def987');
+    assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),null);
+    verifyCurrentFixture = false;
+    await loginForm.locator('[name=password]').fill('def987');
+    await loginForm.getByRole('button',{name:'Đăng nhập'}).click();
+    await openChange.click();
+    await changeForm.getByRole('button',{name:'Quay lại workspace'}).click();
     await firstLogin.getByRole('heading',{name:'Hồ sơ của tôi'}).waitFor();
     assert.equal(await firstLogin.evaluate(() => document.documentElement.scrollWidth),390);
     console.log('PASS provisioning UI: default/custom temporary passwords, no mail on create, OTP and six-character password at first sign-in, and password change button.');
