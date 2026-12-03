@@ -7,7 +7,7 @@ const entryKey = row => JSON.stringify([
   [...row.days].sort((a, b) => a.date.localeCompare(b.date)).map(day => [day.date, day.type, day.minutes])
 ]);
 
-export function bindMigration(root, state, { action, api, alive, findPeriod, findCalendar, findLimits, refresh, notice }) {
+export function bindMigration(root, state, { action, api, alive, findPeriod, findCalendar, findLimits, refresh, notice, readEntries }) {
   const form = root.querySelector('#legacy-migration');
   const output = root.querySelector('#migration-preview');
   if (!form) return;
@@ -25,9 +25,15 @@ export function bindMigration(root, state, { action, api, alive, findPeriod, fin
       const input = JSON.parse(await file.text());
       const { data } = await validateBackup(input.format === 'ot-management-shared' ? input.backup : input);
       if (!alive()) return;
-      plan = planLegacyBackup(data.tables, state.projects, state.profiles, state.memberships).map(group => {
+      const groups = planLegacyBackup(data.tables, state.projects, state.profiles, state.memberships);
+      const byYear = new Map();
+      for (const year of new Set(groups.map(group => group.year))) {
+        byYear.set(year, await readEntries({ year: 'eq.' + year, active: 'eq.true' }));
+        if (!alive()) return;
+      }
+      plan = groups.map(group => {
         const period = findPeriod(group.project, group.year, group.month);
-        const active = state.rawEntries.filter(row => row.project_id === group.project && row.year === group.year
+        const active = byYear.get(group.year).filter(row => row.project_id === group.project && row.year === group.year
           && row.month === group.month && row.active);
         const same = JSON.stringify(active.map(entryKey).sort()) === JSON.stringify(group.rows.map(entryKey).sort());
         const calendar = findCalendar(group.project, group.year, group.month);

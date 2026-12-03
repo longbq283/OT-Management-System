@@ -3,10 +3,10 @@ import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProje
 import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=10';
 import { renderCalendar, renderCalendarPeriod } from './calendar.js?v=7';
 import { defaultLimit, durationMinutes, durationValue } from './month-grid.js?v=7';
-import { bindMigration } from './migration.js?v=7';
+import { bindMigration } from './migration.js?v=8';
 import { fromDatabase, periodKey } from './records.mjs';
-import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport } from './report.js?v=8';
-import { bindUpload, renderUpload } from './upload.js?v=12';
+import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport } from './report.js?v=9';
+import { bindUpload, renderUpload } from './upload.js?v=13';
 import { download } from './ui.mjs';
 
 const roleNames = { system: 'Quản trị hệ thống', project: 'Quản trị dự án', member: 'Thành viên' };
@@ -17,6 +17,7 @@ const optionalTable = promise => Promise.resolve(promise).catch(error => {
   if (error.status === 404 && error.code === 'PGRST205') return null;
   throw error;
 });
+const isMissingRpc = error => error.code === 'PGRST202' || (error.status === 404 && !error.code);
 
 export function mountWorkspace(root, { api, profile, notice, expire }) {
   const today = new Date();
@@ -33,6 +34,31 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
   const findLimits = (project, year, month) => state.calendarIndex.get(periodKey(project, year, month))?.limit_minutes
     ?? (state.limitsEnabled ? findCalendar(project, year, month)?.map(defaultLimit) : undefined);
   const on = (selector, event, handler) => root.querySelector(selector).addEventListener(event, handler);
+
+  function scoped(table, query, projects = state.projects.map(item => item.id)) {
+    if (state.role === 'system') return api.list(table, query);
+    if (!projects.length) return Promise.resolve([]);
+    const field = table === 'ot_projects' ? 'id' : 'project_id';
+    return api.list(table, { [field]: 'in.(' + projects.join(',') + ')', ...query });
+  }
+
+  function readEntries(query = {}) {
+    return scoped('ot_entries', { select: '*', order: 'id.desc',
+      ...(state.role === 'member' && { user_id: 'eq.' + profile.id }), ...query });
+  }
+
+  async function readCalendars(query = {}, projects) {
+    const read = select => optionalTable(scoped('ot_period_calendars',
+      { select, order: 'project_id.asc,year.asc,month.asc', ...query }, projects));
+    const columns = 'project_id,year,month,days';
+    try {
+      const calendars = await read(columns + ',limit_minutes');
+      return { calendars, limitsEnabled: calendars !== null };
+    } catch (error) {
+      if (error.code !== '42703' && error.code !== 'PGRST204') throw error;
+      return { calendars: await read(columns), limitsEnabled: false };
+    }
+  }
 
   async function action(run) {
     if (busy || !alive()) return;
@@ -103,7 +129,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
           ${state.calendars === null && !central ? renderPeriodAdmin(state, state.projects) : ''}</section>`]] : []),
       ...(member ? [['entry', 'Nhập OT', upload ? renderUpload(state, profile)
         : '<section class="account-card"><h2>Nhập OT cá nhân</h2><p>Bạn chưa có dự án được phân công. Quản trị hệ thống cần thêm bạn vào danh sách thành viên của dự án.</p></section>']] : []),
-      ['report', 'Báo cáo', renderReport(state, getReport(state))],
+      ['report', 'Báo cáo', renderReport(state, null)],
       ...(central ? [['management', 'Quản lý', renderAdmin(state) + renderUsers(state) + renderProjectPermissions(state)],
         ['import', 'Nhập Excel', renderUpload(state, profile) + `<section class="account-card">
           <details><summary>Chuyển dữ liệu cũ</summary>
@@ -132,7 +158,10 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     const loadProjectMembers = state.role === 'project' ? bindProjectMembers(root, state, { action, api, alive, notice, expire }) : null;
     const approvalOptions = { api,action,alive,notice,refresh };
     const loads = { groups:mountApprovalGroups(root.querySelector('#approval-groups'),state,approvalOptions),
-      review:mountApproval(root.querySelector('#approval-requests'),state,approvalOptions) };
+      review:mountApproval(root.querySelector('#approval-requests'),state,approvalOptions), report: () => loadReport({}) };
+    const options = { action, api, alive, findPeriod, findCalendar, findLimits, refresh, notice,
+      readEntries, readCalendars, uploadSignal: uploads.signal };
+    if (upload) loads.entry = bindUpload(root, state, profile, options);
     async function loadActivePane() {
       if (state.pane === 'members') await loadProjectMembers?.();
       else await loads[state.pane]?.();
@@ -159,32 +188,45 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       on('#report-csv', 'click', () => action(async () => exportCsv(getReport(state))));
       const form = root.querySelector('#report-form');
       if (!member) on('#report-attendance', 'click', () => {
-        if (form.reportValidity()) action(() => exportAttendance(state, new FormData(form), findCalendar, alive));
+        if (!form.reportValidity()) return;
+        const fields = new FormData(form);
+        action(async () => {
+          if (!state.projects.some(project => project.id === fields.get('project'))) {
+            throw Error('Chọn một dự án cụ thể để xuất bảng trình ký.');
+          }
+          const entries = await readEntries({ project_id: 'eq.' + fields.get('project'),
+            year: 'eq.' + fields.get('year'), month: 'eq.' + fields.get('month'), active: 'eq.true' });
+          if (alive()) await exportAttendance({ ...state, entries: entries.map(fromDatabase) }, fields, findCalendar, alive);
+        });
       });
       form.onsubmit = filterReport;
     }
     function filterReport(event) {
       event.preventDefault();
-      if (busy) return;
       const fields = Object.fromEntries(new FormData(event.currentTarget));
-      Object.assign(state, { year: Number(fields.year), month: Number(fields.month),
-        project: fields.project, reportMode: fields.mode, query: fields.query });
-      const current = event.currentTarget.closest('section');
+      void action(() => loadReport({ year: Number(fields.year), month: Number(fields.month),
+        project: fields.project, reportMode: fields.mode, query: fields.query }));
+    }
+    async function loadReport(filters) {
+      const panel = root.querySelector('#pane-report');
+      if (!Object.keys(filters).length) panel.innerHTML = renderReport(state, null);
+      const { year, month, reportMode } = { ...state, ...filters };
+      const entries = await readEntries({ year: 'eq.' + year,
+        ...(reportMode === 'monthly' && { or: '(active.eq.true,month.eq.' + month + ')' }) });
+      if (!alive()) return;
+      Object.assign(state, filters, { entries: entries.map(fromDatabase) });
       const next = document.createElement('template');
       next.innerHTML = renderReport(state, getReport(state)).trim();
-      current.replaceWith(next.content);
+      panel.replaceChildren(next.content);
       bindReport();
     }
-    bindReport();
-
     if (root.querySelector('#export-backup')) on('#export-backup', 'click', () => action(async () => {
+      const [entries, { calendars }] = await Promise.all([readEntries(), readCalendars()]);
+      if (!alive()) return;
       const snapshot = { format: 'ot-management-supabase-export', schemaVersion: 1, exportedAt: new Date().toISOString(),
-        projects: state.projects, entries: state.rawEntries, periods: state.periods, calendars: state.calendars,
-        ...(central && { profiles: state.profiles, memberships: state.memberships, audit: state.audit, projectAdmins: state.projectAdmins }) };
+        projects: state.projects, entries, periods: state.periods, calendars };
       download('ot-supabase-backup.json', JSON.stringify(snapshot, null, 2), 'application/json');
     }));
-    const options = { action, api, alive, findPeriod, findCalendar, findLimits, refresh, notice, uploadSignal: uploads.signal };
-    if (upload) bindUpload(root, state, profile, options);
     if (canManage) {
       const submit = (selector, rpc, payload, message) => on(selector, 'submit', event => {
         event.preventDefault();
@@ -306,7 +348,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     const [membership, grants, approvalAccess] = await Promise.all([
       api.list('ot_project_members', ownGrant), optionalTable(api.list('ot_project_admins', ownGrant)),
       api.rpc('ot_approval_home',{}).catch(error => {
-        if (error.code === 'PGRST202' || (error.status === 404 && !error.code)) return null;
+        if (isMissingRpc(error)) return null;
         throw error;
       })
     ]);
@@ -331,34 +373,17 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     const central = state.role === 'system';
     const member = state.role === 'member';
     const scope = (member ? membership : grants ?? []).map(grant => grant.project_id);
-    const filter = central ? {} : { project_id: 'in.(' + scope.join(',') + ')' };
-    const scoped = (table, query) => central || scope.length ? api.list(table, query) : [];
-    const listCalendars = select => scoped('ot_period_calendars', {
-      select, order: 'project_id.asc,year.asc,month.asc', ...filter });
-    const calendarFields = 'project_id,year,month,days';
-    const calendarResponse = optionalTable(listCalendars(calendarFields + ',limit_minutes'))
-      .then(calendars => ({ calendars, limitsEnabled: calendars !== null }))
-      .catch(async error => {
-        if (error.code !== '42703' && error.code !== 'PGRST204') throw error;
-        return { calendars: await optionalTable(listCalendars(calendarFields)), limitsEnabled: false };
-      });
-    const [projects, periods, entries, profiles, memberships, audit, projectAdmins, { calendars, limitsEnabled }, invitations] = await Promise.all([
-      scoped('ot_projects', { select: 'id,code,name,description,status', order: 'code.asc,id.asc',
-        ...(!central && { id: filter.project_id }) }),
-      scoped('ot_periods', { select: 'project_id,year,month,is_open,revision,data_revision', order: 'project_id.asc,year.asc,month.asc', ...filter }),
-      scoped('ot_entries', { select: '*', order: 'id.desc', ...filter, ...(member && { user_id: ownGrant.user_id }) }),
+    const [projects, periods, profiles, memberships, audit, projectAdmins, { calendars, limitsEnabled }, invitations] = await Promise.all([
+      scoped('ot_projects', { select: 'id,code,name,description,status', order: 'code.asc,id.asc' }, scope),
+      scoped('ot_periods', { select: 'project_id,year,month,is_open,revision,data_revision', order: 'project_id.asc,year.asc,month.asc' }, scope),
       central ? api.list('ot_profiles', { select: 'id,email,full_name,requested_employee_code,employee_code,role,status' + (approvalAccess ? ',organization_unit,deleted_at' : ''), order: 'id.asc' }) : [],
       central ? api.list('ot_project_members', { select: 'project_id,user_id,active', order: 'project_id.asc,user_id.asc' }) : [],
       central ? api.list('ot_audit_events', { select: '*', order: 'id.desc' }) : [],
       central && grants !== null ? api.list('ot_project_admins', { select: 'project_id,user_id,active', order: 'project_id.asc,user_id.asc' }) : null,
-      calendarResponse,
+      member ? { calendars: null, limitsEnabled: false } : readCalendars({}, scope),
       central ? optionalTable(api.list('ot_user_invitations', { select: 'email,full_name,employee_code', order: 'email.asc' })) : null
     ]);
     if (!alive()) return;
-    if (!state.entries) {
-      const latest = entries.find(row => row.active);
-      if (latest) Object.assign(state, { year: latest.year, month: latest.month });
-    }
     if (!projects.some(project => project.id === state.project)) state.project = 'all';
     if (!projects.some(project => project.id === state.calendarProject)) state.calendarProject = projects[0]?.id;
     const byPeriod = items => new Map(items.map(item => [periodKey(item.project_id, item.year, item.month), item]));
@@ -366,14 +391,16 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     if (member && !state.manualScope) {
       const active = projects.filter(project => project.status === 'active');
       const activeIds = new Set(active.map(project => project.id));
-      const openPeriods = periods.filter(period => period.is_open && period.year >= 2026 && activeIds.has(period.project_id) &&
-        calendarIndex.has(periodKey(period.project_id, period.year, period.month)));
+      const openPeriods = periods.filter(period => period.is_open && period.year >= 2026 && activeIds.has(period.project_id));
       const current = openPeriods.find(period => period.year === today.getFullYear() && period.month === today.getMonth() + 1);
       const selected = current ?? openPeriods.sort((a, b) => b.year - a.year || b.month - a.month)[0];
-      if (selected) state.manualScope = { project: selected.project_id, year: selected.year, month: selected.month };
+      if (selected) {
+        state.manualScope = { project: selected.project_id, year: selected.year, month: selected.month };
+        Object.assign(state, { year: selected.year, month: selected.month });
+      }
       else if (active.length === 1) state.manualScope = { project: active[0].id, year: state.year, month: state.month };
     }
-    Object.assign(state, { projects, periods, entries: entries.map(fromDatabase), rawEntries: entries, profiles, memberships, audit,
+    Object.assign(state, { projects, periods, entries: [], profiles, memberships, audit,
       projectAdmins, invitations, calendars, limitsEnabled, calendarIndex, periodIndex: byPeriod(periods) });
     await render();
   }

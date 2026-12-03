@@ -2,7 +2,7 @@ import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { readExcel } from '../import/reader.mjs';
 import { cellText, colName, detectPeriod, detectTemplate, FIELD_LABELS, previewSheet } from '../import/engine.mjs';
 import { fromDatabase, periodKey, prepareRows } from './records.mjs';
-import { defaultDays, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=7';
+import { defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=7';
 import { buildOTReport } from '../domain/reports.mjs';
 import { esc, hours, option, projectOptions, table } from './ui.mjs';
 
@@ -108,7 +108,8 @@ function renderMapping(target, book, onReview, { year, month, calendar, batch, l
   };
 }
 
-export function bindUpload(root, state, profile, { action, findPeriod, findCalendar, findLimits, api, alive, refresh, notice, uploadSignal }) {
+export function bindUpload(root, state, profile, { action, findPeriod, findCalendar, findLimits, api, alive, refresh, notice,
+  readEntries, readCalendars, uploadSignal }) {
   const preview = root.querySelector('#upload-preview');
 
   function excelContext(fields) {
@@ -137,10 +138,10 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
     }
     const previous = row => row.status === 'active' && row.projectId === scope.project && row.year === scope.year &&
       row.month === scope.month && (scope.batch || row.employeeId === profile.employee_code);
-    const replace = state.entries.some(previous);
+    const replace = scope.entries.some(previous);
     const work = rows.map(row => fromDatabase({ ...row, project_id: scope.project, year: scope.year, month: scope.month,
       active: true, total_minutes: row.nt_minutes + row.nn_minutes + row.unclassified_minutes }));
-    const report = buildOTReport({ records: [...state.entries.filter(row => !previous(row)), ...work],
+    const report = buildOTReport({ records: [...scope.entries.filter(row => !previous(row)), ...work],
       year: scope.year, month: scope.month, projectId: scope.project });
     const included = new Set(rows.map(row => row.employee_code));
     const alerts = [
@@ -191,36 +192,64 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
     const sheet = root.querySelector('#manual-sheet');
     const periodNotice = root.querySelector('#manual-period-notice');
     const drafts = state.manualDrafts ??= new Map();
-    function buildSheet(selection) {
+    let requestId = 0;
+    const periodArgs = ({ project, year, month }) => ({ p_project: project, p_year: year, p_month: month });
+    function showPeriodNotice({ year, month }, period) {
+      periodNotice.textContent = period?.is_open ? '' :
+        `Kỳ OT tháng ${month}/${year} hiện đang khóa. Vui lòng liên hệ quản trị dự án để mở kỳ và cập nhật OT.`;
+    }
+    async function loadPersonalPeriod(selection) {
+      const args = periodArgs(selection);
+      if (state.personalPeriodAvailable !== false) {
+        try {
+          const result = await api.rpc('ot_my_entry_period', args);
+          state.personalPeriodAvailable = true;
+          return result;
+        } catch (error) {
+          if (error.code !== 'PGRST202' && !(error.status === 404 && !error.code)) throw error;
+          state.personalPeriodAvailable = false;
+        }
+      }
+      // Continue to support sites whose database migration has not been applied yet.
+      const { project, year, month } = selection;
+      const [entries, { calendars, limitsEnabled }, approval] = await Promise.all([
+        readEntries({ year: 'eq.' + year }),
+        readCalendars({ project_id: 'eq.' + project, year: 'eq.' + year, month: 'eq.' + month }),
+        state.approvalAccess ? api.rpc('ot_my_approval_request', args) : null
+      ]);
+      return { period: findPeriod(project, year, month), calendar: calendars?.[0], entries, limitsEnabled, approval };
+    }
+
+    function buildSheet(selection, snapshot) {
       const { project, year, month } = selection;
       if (!project) {
         periodNotice.textContent = '';
         sheet.innerHTML = '<p class="account-muted">Chọn dự án để hiện bảng ngày trong tháng.</p>';
         return;
       }
-      const period = findPeriod(project, year, month);
-      periodNotice.textContent = period?.is_open ? '' :
-        `Kỳ OT tháng ${month}/${year} hiện đang khóa. Vui lòng liên hệ quản trị dự án để mở kỳ và cập nhật OT.`;
-      const saved = findCalendar(project, year, month);
+      const period = snapshot.period;
+      showPeriodNotice(selection, period);
+      const saved = snapshot.calendar?.days;
       const types = saved ?? defaultDays(year, month);
-      const limits = findLimits(project, year, month);
+      const limits = snapshot.calendar?.limit_minutes ?? ((snapshot.version || snapshot.limitsEnabled) && saved ? saved.map(defaultLimit) : undefined);
       const editable = Boolean(period?.is_open && saved);
-      const scope = { project, year, month, period, limits, batch: false };
+      const entries = snapshot.entries.map(fromDatabase);
+      const scope = { project, year, month, period, limits, entries, batch: false };
       const projectCode = state.projects.find(item => item.id === project)?.code;
-      const current = state.entries.find(entry => entry.status === 'active' && entry.projectId === project &&
+      const current = entries.find(entry => entry.status === 'active' && entry.projectId === project &&
         entry.year === year && entry.month === month && entry.employeeId === profile.employee_code);
       const byDay = new Map(current?.days.map(day => [Number(day.date.slice(-2)), day.minutes]));
       const key = periodKey(project, year, month);
       const draft = drafts.get(key);
       const requiresApproval = state.approvalAccess?.submit_projects.includes(project);
-      const previousUnit = state.entries.filter(entry => entry.status === 'active' && entry.unit &&
+      const previousUnit = snapshot.previous_unit ?? entries.filter(entry => entry.status === 'active' && entry.unit &&
         entry.employeeId === profile.employee_code && (entry.year < year || (entry.year === year && entry.month <= month)))
         .sort((a, b) => b.year - a.year || b.month - a.month)[0]?.unit;
       sheet.innerHTML = `<form id="manual-ot">
         <div class="manual-unit">${renderUnitPicker({
           id: 'manual-unit', scope: profile.id, label: 'Đơn vị (Ban/TT)', required: true,
           selected: draft?.unit ?? (current?.unit || previousUnit || ''),
-          history: state.entries.filter(entry => entry.employeeId === profile.employee_code).map(entry => entry.unit)
+          history: snapshot.units ?? entries.filter(entry => entry.employeeId === profile.employee_code).map(entry => entry.unit)
         })}</div>
         ${monthLegend()}
         <p class="account-muted">${editable ? 'Nhập số giờ, ví dụ 1,5 hoặc 1:30. Ô trống tính 0 giờ.'
@@ -251,14 +280,12 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       const form = sheet.querySelector('form');
       const inputs = [...form.querySelectorAll('input[name=duration]')];
       const approvalStatus = form.querySelector('#manual-approval-status');
-      if (approvalStatus) void api.rpc('ot_my_approval_request',{p_project:project,p_year:year,p_month:month}).then(item => {
-        if (!alive() || !approvalStatus.isConnected) return;
+      if (approvalStatus) {
+        const item = snapshot.approval;
         approvalStatus.textContent = item?.state === 'pending' ? 'Phiếu OT của bạn đang chờ duyệt.'
           : item?.state === 'returned' ? 'Phiếu OT đã được trả lại: ' + item.reason
           : item?.state === 'approved' ? 'Phiếu OT của kỳ này đã được duyệt.' : '';
-      }).catch(error => {
-        if (alive() && approvalStatus.isConnected) approvalStatus.textContent = error.message;
-      });
+      }
       const unitPicker = bindUnitPicker(form.querySelector('#manual-unit'), { scope: profile.id, onInput: editDraft });
       function keepDraft() {
         drafts.set(key, { unit: unitPicker.value(), values: inputs.map(input => input.value) });
@@ -322,14 +349,23 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
           const enabled = controls.filter(control => !control.disabled);
           enabled.forEach(control => { control.disabled = true; });
           try {
-            await save(scope, rows, replace, () => drafts.delete(key));
+            if (snapshot.version) {
+              const updated = await api.rpc('ot_save_my_entry', { ...periodArgs(selection), p_period_revision: period.revision,
+                p_expected_version: snapshot.version, p_entry: rows[0] });
+              if (!alive()) return;
+              drafts.delete(key);
+              buildSheet(selection, updated);
+              notice(updated.approval?.state === 'pending' ? 'Đã gửi phiếu OT để duyệt.' : 'Đã lưu OT cho 1 cán bộ.');
+            } else {
+              await save(scope, rows, replace, () => drafts.delete(key));
+            }
           } finally {
             enabled.forEach(control => { control.disabled = false; });
           }
         });
       };
     }
-    function selectPeriod() {
+    async function selectPeriod() {
       if (picker.elements.project.value && !picker.checkValidity()) return;
       const fields = new FormData(picker);
       const project = fields.get('project');
@@ -337,14 +373,28 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       const month = Number(fields.get('month'));
       if (sheet.firstElementChild && state.manualScope?.project === project &&
         state.manualScope.year === year && state.manualScope.month === month) return;
-      state.manualScope = { project, year, month };
-      buildSheet(state.manualScope);
+      const selection = { project, year, month };
+      state.manualScope = selection;
+      const id = ++requestId;
+      if (!project) {
+        buildSheet(selection);
+        return;
+      }
+      showPeriodNotice(selection, findPeriod(project, year, month));
+      sheet.innerHTML = '<p class="account-muted" role="status">Đang tải bảng OT…</p>';
+      try {
+        const snapshot = await loadPersonalPeriod(selection);
+        if (alive() && sheet.isConnected && id === requestId) buildSheet(selection, snapshot);
+      } catch (error) {
+        if (!alive() || !sheet.isConnected || id !== requestId) return;
+        sheet.replaceChildren();
+        notice(error.message, true);
+      }
     }
     picker.onchange = selectPeriod;
     picker.elements.year.oninput = selectPeriod;
     picker.onsubmit = event => event.preventDefault();
-    selectPeriod();
-    return;
+    return selectPeriod;
   }
   const excel = root.querySelector('#excel-ot');
   const mapping = root.querySelector('#workbook-mapping');
@@ -356,6 +406,8 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       mapping.replaceChildren();
       const fields = Object.fromEntries(new FormData(excel));
       const scope = excelContext(fields);
+      const rows = await readEntries({ year: 'eq.' + scope.year, active: 'eq.true' });
+      scope.entries = rows.map(fromDatabase);
       const book = await readExcel(fields.file, { signal: uploadSignal });
       if (!alive()) return;
       renderMapping(mapping, book, review => action(async () => {

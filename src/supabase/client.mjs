@@ -42,6 +42,8 @@ const errorMessages = {
   '42501': 'Tài khoản không có quyền thực hiện thao tác này.',
   '23505': 'Mã cán bộ, dự án hoặc dữ liệu đã tồn tại.',
   '40001': 'Kỳ đã thay đổi. Hãy tải lại dữ liệu, kiểm tra và xác nhận lại.',
+  OT_PERIOD_STALE: 'Lịch hoặc trạng thái kỳ đã thay đổi. Bấm Tải lại dữ liệu và kiểm tra bản nháp trước khi lưu lại.',
+  OT_PERSONAL_STALE: 'Bảng OT hoặc phiếu duyệt của bạn đã thay đổi. Bấm Tải lại dữ liệu và kiểm tra bản nháp trước khi lưu lại.',
   OT_CLOSED: 'Kỳ nhập đang khóa hoặc dự án đã ngừng hoạt động.',
   OT_EXISTS: 'Kỳ đã có dữ liệu. Hãy kiểm tra và xác nhận thay thế.',
   OT_MISSING: 'Không có dữ liệu hiện hành để thay thế.',

@@ -4,6 +4,7 @@ import { createAttendanceFile } from '../reports/attendance.mjs';
 import { download, esc, hours, option, projectOptions, table } from './ui.mjs';
 
 export function renderReport(state, report) {
+  if (!report) return '<section class="account-card"><h2>Báo cáo và tra cứu OT</h2><p role="status">Đang tải báo cáo OT…</p></section>';
   const project = id => state.projects.find(item => item.id === id)?.code || id;
   const annual = state.reportMode === 'yearly';
   return `<section class="account-card">

@@ -55,7 +55,8 @@ async function routeRequest(route) {
   const fields = req.postDataJSON();
   const token = req.headers().authorization?.slice('Bearer '.length);
   const actor = [account, admin, missing, invited, joined, provisioned].find(user => token === 'fixture-session-' + user.id);
-  calls.push({ endpoint, fields, actor: actor?.id, userFilter: url.searchParams.get('user_id') });
+  calls.push({ endpoint, fields, actor: actor?.id, userFilter: url.searchParams.get('user_id'),
+    yearFilter: url.searchParams.get('year') });
   const send = (value, status = 200) => route.fulfill({ status, json: value,
     headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'sb-request-id',
       'sb-request-id': 'fixture-request-id' } });
@@ -158,12 +159,30 @@ async function routeRequest(route) {
   }
   const inScope = (field, value) => {
     const filter = url.searchParams.get(field);
-    return !filter || (filter.startsWith('in.(') ? filter.slice(4, -1).split(',').includes(value) : filter === 'eq.' + value);
+    return !filter || (filter.startsWith('in.(') ? filter.slice(4, -1).split(',').includes(String(value)) : filter === 'eq.' + value);
   };
+  function personalSnapshot() {
+    const ownRows = entries.filter(row => row.user_id === actor.id);
+    const matching = ownRows.filter(row => row.project_id === fields.p_project &&
+      row.year === fields.p_year && row.month === fields.p_month);
+    return {
+      version: { entry_id: matching.find(row => row.active)?.id ?? null, last_entry_id: matching.at(-1)?.id ?? null,
+        request_id: null, request_state: null },
+      period: periods.find(row => row.project_id === fields.p_project && row.year === fields.p_year && row.month === fields.p_month),
+      calendar: calendars.find(row => row.project_id === fields.p_project && row.year === fields.p_year && row.month === fields.p_month),
+      units: [...new Set(ownRows.map(row => row.unit))],
+      previous_unit: ownRows.filter(row => row.active && (row.year < fields.p_year ||
+        (row.year === fields.p_year && row.month <= fields.p_month))).at(-1)?.unit,
+      entries: ownRows.filter(row => row.active && row.year === fields.p_year).reverse()
+    };
+  }
+  if (endpoint.endsWith('/ot_my_entry_period')) return send(personalSnapshot());
   if (endpoint.endsWith('/ot_projects')) return send(projects.filter(row => inScope('id', row.id)));
   if (endpoint.endsWith('/ot_periods')) return send(periods.filter(row => inScope('project_id', row.project_id)));
-  if (endpoint.endsWith('/ot_period_calendars')) return send(calendars.filter(row => inScope('project_id', row.project_id)));
-  if (endpoint.endsWith('/ot_entries')) return send(entries.filter(row => inScope('project_id', row.project_id) && inScope('user_id', row.user_id)));
+  if (endpoint.endsWith('/ot_period_calendars')) return send(calendars.filter(row => inScope('project_id', row.project_id) &&
+    inScope('year', row.year) && inScope('month', row.month)));
+  if (endpoint.endsWith('/ot_entries')) return send(entries.filter(row => inScope('project_id', row.project_id) &&
+    inScope('user_id', row.user_id) && inScope('year', row.year) && inScope('month', row.month) && inScope('active', row.active)));
   if (endpoint.endsWith('/ot_project_members')) return send(memberships.filter(row => inScope('user_id', row.user_id)));
   if (endpoint.endsWith('/ot_audit_events')) return send([]);
   if (endpoint.endsWith('/ot_consume_user_invitation')) {
@@ -241,27 +260,37 @@ async function routeRequest(route) {
     row.is_open = fields.p_open;
     return send(++row.revision);
   }
-  if (endpoint.endsWith('/ot_submit_entries')) {
+  if (endpoint.endsWith('/ot_submit_entries') || endpoint.endsWith('/ot_save_my_entry')) {
+    const personal = endpoint.endsWith('/ot_save_my_entry');
     const period = periods.find(item => item.project_id === fields.p_project);
     assert.equal(fields.p_period_revision, period.revision);
-    assert.equal(fields.p_data_revision, period.data_revision);
-    assert.equal(fields.p_batch, actor === admin);
+    const batch = !personal && fields.p_batch;
+    if (personal) {
+      if (JSON.stringify(fields.p_expected_version) !== JSON.stringify(personalSnapshot().version)) {
+        return send({ code: 'PT409', message: 'OT_PERSONAL_STALE' }, 409);
+      }
+    } else {
+      assert.equal(fields.p_data_revision, period.data_revision);
+      assert.equal(fields.p_batch, actor === admin);
+    }
     assert.ok(period.is_open);
     const calendar = calendars.find(item => item.project_id === fields.p_project);
-    for (const row of fields.p_rows) for (const day of row.days) {
+    const received = personal ? [fields.p_entry] : fields.p_rows;
+    for (const row of received) for (const day of row.days) {
       const index = Number(day.date.slice(-2)) - 1;
       assert.equal(day.type, calendar.days[index]);
       assert.ok(day.minutes <= calendar.limit_minutes[index]);
     }
-    if (fields.p_replace) for (const row of entries) {
-      if (row.project_id === fields.p_project && (fields.p_batch || row.user_id === actor.id)) row.active = false;
+    if (fields.p_replace || (personal && fields.p_expected_version.entry_id !== null)) for (const row of entries) {
+      if (row.project_id === fields.p_project && row.year === fields.p_year && row.month === fields.p_month &&
+        (batch || row.user_id === actor.id)) row.active = false;
     }
     ++period.data_revision;
-    for (const row of fields.p_rows) entries.push({ ...row, id: entries.length + 1, user_id: fields.p_batch ? account.id : actor.id,
+    for (const row of received) entries.push({ ...row, id: entries.length + 1, user_id: batch ? account.id : actor.id,
       project_id: fields.p_project, year: fields.p_year, month: fields.p_month, active: true,
       period_data_revision: period.data_revision,
       total_minutes: row.nt_minutes + row.nn_minutes + row.unclassified_minutes });
-    return send(period.data_revision);
+    return send(personal ? personalSnapshot() : period.data_revision);
   }
   return send({}, 404);
 }
@@ -390,13 +419,15 @@ async function run() {
     await login(operator, admin);
     await operator.getByRole('heading', { name: 'Chọn vai trò làm việc' }).waitFor();
     assert.equal(await operator.locator('[data-role]').count(), 3);
+    const startMember = calls.length;
     await operator.locator('[data-role=member]').click();
     await operator.locator('#manual-scope').waitFor();
+    await operator.locator('#manual-ot').waitFor();
     assert.equal(await operator.locator('#admin-profile').count(), 0);
     assert.deepEqual(await operator.locator('#manual-scope [name=project] option').evaluateAll(items =>
       items.map(item => item.value)), ['', 'pr-b']);
-    assert.ok(calls.some(call => call.actor === admin.id && call.endpoint.endsWith('/ot_entries') &&
-      call.userFilter === 'eq.' + admin.id));
+    assert.ok(calls.slice(startMember).some(call => call.actor === admin.id && call.endpoint.endsWith('/ot_my_entry_period')));
+    assert.ok(!calls.slice(startMember).some(call => call.endpoint.endsWith('/ot_entries')));
     await operator.locator('[data-role=project]').click();
     await operator.getByRole('heading', { name: 'Lịch và kỳ nhập OT' }).waitFor();
     assert.equal(await operator.locator('#manual-ot').count(), 0);
@@ -579,8 +610,11 @@ async function run() {
     await dayTwo.fill('13');
     await sleepUntilMessage(page, 'vượt hạn mức tháng 10 giờ');
     await confirm.check();
+    const startSave = calls.length;
     await saveButton.click();
     await sleepUntilMessage(page, 'Đã lưu OT cho 1 cán bộ.');
+    assert.deepEqual(calls.slice(startSave).map(call => call.endpoint), ['/rest/v1/rpc/ot_save_my_entry']);
+    const startReport = calls.length;
     await page.locator('[data-pane=report]').click();
     const report = '#report-form';
     await page.locator(report + ' [name=year]').fill('2026');
@@ -588,6 +622,8 @@ async function run() {
     await page.locator(report + ' [name=project]').selectOption('pr-a');
     await page.locator(report + ' button.primary').click();
     await sleepUntilMessage(page, 'Tổng OT theo bộ lọc: 25 giờ');
+    assert.ok(calls.slice(startReport).filter(call => call.endpoint.endsWith('/ot_entries'))
+      .every(call => call.yearFilter === 'eq.2026' && call.userFilter === 'eq.' + account.id));
     const reportText = await page.locator('#report-form').locator('..').innerText();
     assert.match(reportText, /50/);
     assert.match(reportText, /Ban cũ giả lập/);

@@ -1,5 +1,5 @@
-import { createSupabaseClient, normalizeEmail } from '../../src/supabase/client.mjs?v=16';
-import { mountWorkspace } from '../../src/supabase/workspace.js?v=22';
+import { createSupabaseClient, normalizeEmail } from '../../src/supabase/client.mjs?v=17';
+import { mountWorkspace } from '../../src/supabase/workspace.js?v=23';
 
 const api = createSupabaseClient();
 const auth = document.querySelector('#auth');
