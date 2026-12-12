@@ -1,13 +1,13 @@
-import { approvalPane, groupPane, mountApproval, mountApprovalGroups } from './approvals.js?v=2';
+import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail } from './approvals.js?v=3';
 import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=12';
 import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=10';
 import { renderCalendar, renderCalendarPeriod } from './calendar.js?v=7';
 import { defaultLimit, durationMinutes, durationValue } from './month-grid.js?v=7';
 import { bindMigration } from './migration.js?v=8';
 import { fromDatabase, periodKey } from './records.mjs';
-import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, renderReportGroups } from './report.js?v=10';
+import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, renderReportGroups } from './report.js?v=11';
 import { bindUpload, renderUpload } from './upload.js?v=13';
-import { download } from './ui.mjs';
+import { download, option } from './ui.mjs';
 
 const roleNames = { system: 'Quản trị hệ thống', project: 'Quản trị dự án', member: 'Thành viên' };
 const roleActions = { system: 'Quản lý hệ thống', project: 'Cấu hình lịch và kỳ của dự án', member: 'Nhập giờ OT của tôi' };
@@ -202,16 +202,54 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       }
     }
 
-    function bindReminders(container, groups, scope, feedback) {
+    function bindApprovalActions(container, groups, scope, feedback) {
+      const sendScope = group => ({
+        p_project: group.project_id, p_group: group.id, p_year: scope.p_year,
+        p_month: scope.p_month, p_project_role: scope.p_project_role
+      });
       for (const button of container.querySelectorAll('[data-remind-group]')) {
         const group = groups.find(item => item.id === button.dataset.remindGroup);
         button.onclick = () => action(async () => {
           try {
-            const count = await api.rpc('ot_remind_approval_group', {
-              p_project: group.project_id, p_group: group.id, p_year: scope.p_year,
-              p_month: scope.p_month, p_project_role: scope.p_project_role
-            });
-            if (alive()) feedback(count ? 'Đã gửi nhắc duyệt cho ' + count + ' bảng OT.' : 'Không còn bảng OT chờ duyệt trong nhóm này.');
+            const { count, email, sent, recipients } = await api.remindApproval(sendScope(group));
+            if (!alive()) return;
+            if (!count) {
+              feedback('Không còn bảng OT chờ duyệt trong nhóm này.');
+              return;
+            }
+            const prefix = 'Đã gửi nhắc duyệt trong ứng dụng cho ' + count + ' bảng OT.';
+            const emailStatus = email === 'unconfigured' ? ' Chưa cấu hình dịch vụ gửi email.'
+              : email === 'failed' ? ' Không thể gửi email.'
+              : !recipients ? ' Không có người nhận đủ điều kiện gửi email.'
+              : ' Dịch vụ email tiếp nhận ' + sent + '/' + recipients + ' email.';
+            feedback(prefix + emailStatus);
+          } catch (error) {
+            if (alive() && error.status !== 401) feedback(error.message, true);
+            else throw error;
+          }
+        });
+      }
+      for (const button of container.querySelectorAll('[data-view-pending]')) {
+        const group = groups.find(item => item.id === button.dataset.viewPending);
+        button.onclick = () => action(async () => {
+          try {
+            const rows = await api.rpc('ot_report_pending_requests', sendScope(group));
+            if (!alive()) return;
+            const dialog = root.querySelector('#report-pending-detail');
+            const picker = dialog.querySelector('#report-pending-picker');
+            const select = picker.querySelector('select');
+            const detail = dialog.querySelector('#report-pending-content');
+            dialog.querySelector('h3').textContent = 'Bảng OT chờ duyệt · ' + group.name;
+            picker.hidden = !rows.length;
+            select.innerHTML = rows.map(item => option(item.id,
+              item.row.full_name + ' · ' + item.row.employee_code + ' · ' + item.month + '/' + item.year)).join('');
+            select.onchange = () => {
+              const item = rows.find(request => request.id === select.value);
+              if (item) detail.innerHTML = renderApprovalDetail(item, item.year, item.month);
+            };
+            detail.textContent = rows.length ? '' : 'Không còn bảng OT chờ duyệt trong nhóm này.';
+            if (rows.length) select.onchange();
+            dialog.showModal();
           } catch (error) {
             if (alive() && error.status !== 401) feedback(error.message, true);
             else throw error;
@@ -233,7 +271,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
         'Tệp xuất cho ' + periodLabel + ' chỉ gồm giờ OT đã lưu. Bạn có thể gửi nhắc duyệt trước khi xuất.';
       groupPanel.innerHTML = renderReportGroups(state.projects, pending);
       feedback.textContent = '';
-      bindReminders(groupPanel, pending, scope, (message, error) => {
+      bindApprovalActions(groupPanel, pending, scope, (message, error) => {
         feedback.textContent = message;
         if (error) notice(message, true);
       });
@@ -260,7 +298,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
         };
         updateAttendanceScope();
         form.elements.project.onchange = updateAttendanceScope;
-        bindReminders(root.querySelector('#pane-report'), groups ?? [], scope, notice);
+        bindApprovalActions(root.querySelector('#pane-report'), groups ?? [], scope, notice);
         button.onclick = () => {
           if (!form.reportValidity()) return;
           const fields = new FormData(form);

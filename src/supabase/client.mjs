@@ -199,10 +199,9 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
     async verify(email, token) { await auth('verify', { email, token, type: 'signup' }, { signIn: true }); },
     async resend(email) { await auth('resend', { email, type: 'signup' }); },
     async sendPasswordReset(email) { await auth('recover', { email }); },
-    async verifyPasswordCode(email, token, expectedUserId) {
+    async verifyPasswordCode(email, token) {
       const result = await auth('verify', { email, token, type: 'recovery' });
       if (!result?.access_token) throw Error('Supabase chưa cấp phiên đặt mật khẩu.');
-      if (expectedUserId && result.user?.id !== expectedUserId) throw Error('Mã OTP không thuộc tài khoản đang đăng nhập.');
       return result.access_token;
     },
     async verifyActivation(tokenHash) {
@@ -214,19 +213,29 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       await request('/auth/v1/user', { method: 'PUT', token, body: { password } });
     },
     async signIn(email, password) { await auth('token?grant_type=password', { email, password }, { signIn: true }); },
-    async verifyCurrentPassword(email, password) {
+    async changePassword(email, currentPassword, password) {
       const current = currentSession();
-      const result = await auth('token?grant_type=password', { email, password }).catch(error => {
+      const result = await auth('token?grant_type=password', { email, password: currentPassword }).catch(error => {
         if (error.code === 'invalid_credentials') throw Error('Mật khẩu hiện tại không đúng.');
         throw error;
       });
-      // Close the password-check session without replacing or revoking the workspace session.
-      if (result?.access_token && result.access_token !== current.token) {
-        void auth('logout?scope=local', undefined, { token: result.access_token }).catch(() => {});
+      const token = result?.access_token;
+      try {
+        if (current !== currentSession() || !token || result.user?.id !== current.id) {
+          throw Error('Không xác minh được mật khẩu của tài khoản đang đăng nhập.');
+        }
+        await request('/auth/v1/user', { method: 'PUT', token, body: { password, current_password: currentPassword } });
+      } finally {
+        if (token && token !== current.token) {
+          await auth('logout?scope=local', undefined, { token }).catch(() => {});
+        }
       }
-      if (current !== currentSession() || !result?.access_token || result.user?.id !== current.id) {
-        throw Error('Không xác minh được mật khẩu của tài khoản đang đăng nhập.');
-      }
+    },
+    async remindApproval(body) {
+      const current = currentSession();
+      const { result } = await request('/functions/v1/ot-remind-approval', { method: 'POST', body, token: current.token });
+      if (current !== session) throw Error('Tài khoản đã thay đổi.');
+      return result;
     },
     async signInWithTemporaryPassword(email, password) {
       try {

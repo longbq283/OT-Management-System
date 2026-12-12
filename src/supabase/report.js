@@ -31,6 +31,12 @@ export function renderReport(state, report, groups) {
       ${groups === null ? '<p>Cần áp dụng migration nhắc duyệt trong Supabase để xem nhóm và kiểm tra bảng chờ duyệt.</p>'
         : renderReportGroups(state.projects, groups)}
     </section>
+    <dialog id="report-pending-detail" aria-labelledby="report-pending-title">
+      <h3 id="report-pending-title">Bảng OT chờ duyệt</h3>
+      <form method="dialog" class="account-actions"><button autofocus>Đóng</button></form>
+      <label id="report-pending-picker">Bảng chấm<select aria-label="Bảng OT chờ duyệt"></select></label>
+      <div id="report-pending-content"></div>
+    </dialog>
     <dialog id="report-export-confirm" aria-labelledby="report-export-title">
       <h3 id="report-export-title">Còn bảng OT chờ duyệt</h3>
       <p id="report-export-warning"></p>
@@ -76,7 +82,9 @@ export function renderReportGroups(projects, groups) {
       <td>${esc(group.name)}</td><td>${esc(group.reviewer || '—')}</td><td>${esc(group.backup || '—')}</td>
       <td>${group.pending}</td>
       <td>${group.pending ? `<button type="button" data-remind-group="${esc(group.id)}"
-        aria-label="Nhắc duyệt nhóm ${esc(group.name)}">Nhắc duyệt</button>` : '—'}</td>
+        aria-label="Nhắc duyệt nhóm ${esc(group.name)}">Nhắc duyệt</button>
+        <button type="button" data-view-pending="${esc(group.id)}"
+          aria-label="Xem bảng chờ duyệt nhóm ${esc(group.name)}">Xem bảng OT</button>` : '—'}</td>
     </tr>`).join('')}</tbody></table></div>`;
 }
 

@@ -61,6 +61,8 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001'
 select pg_temp.check_ok((select count(*)=2 and sum(total_minutes)=180 from public.ot_entries where active));
 select pg_temp.check_ok(ot_report_approval_groups(array[current_setting('ot.test_a')::uuid,current_setting('ot.test_b')::uuid],
   2026,11,false) @> '[{"name":"Group A","reviewer":"Lead","backup":"Backup","pending":1},{"name":"Group B","backup":null,"pending":0}]');
+select pg_temp.check_ok(ot_report_pending_requests(current_setting('ot.test_a')::uuid,1,2026,11,false)
+  @> '[{"id":"11","state":"pending","month":11}]');
 select pg_temp.check_ok(ot_remind_approval_group(current_setting('ot.test_a')::uuid,1,2026,11,false)=1);
 select pg_temp.check_ok(ot_remind_approval_group(current_setting('ot.test_b')::uuid,2,2026,11,false)=0);
 select pg_temp.expect_denied($q$select ot_report_approval_groups(array[current_setting('ot.test_b')::uuid],2026,11,true)$q$);
@@ -79,6 +81,9 @@ select pg_temp.expect_denied($q$select ot_report_approval_groups(array[current_s
   current_setting('ot.test_b')::uuid],2026,11,true)$q$);
 select pg_temp.expect_denied($q$select ot_remind_approval_group(current_setting('ot.test_b')::uuid,2,2026,11,true)$q$);
 select pg_temp.expect_denied($q$select ot_remind_approval_group(current_setting('ot.test_b')::uuid,2,2026,11,false)$q$);
+select pg_temp.check_ok(jsonb_array_length(ot_report_pending_requests(current_setting('ot.test_a')::uuid,1,2026,null,true))=2);
+select pg_temp.expect_denied($q$select ot_report_pending_requests(current_setting('ot.test_b')::uuid,2,2026,11,true)$q$);
+select pg_temp.expect_denied($q$select ot_approval_reminder_recipients(current_setting('ot.test_a')::uuid,1,2026,11)$q$);
 select pg_temp.expect_denied($q$select * from public.ot_approval_reminders$q$);
 select pg_temp.check_ok(ot_list_approval_requests(current_setting('ot.test_a')::uuid,2026,11)='[]');
 
@@ -100,6 +105,9 @@ select pg_temp.check_ok((select count(*)=2 and sum(total_minutes)=180 from publi
 update public.ot_approval_requests set state = 'returned' where id=11;
 set local role authenticated;
 select pg_temp.check_ok(ot_list_approval_requests(current_setting('ot.test_a')::uuid,2026,11)->0->>'reminded_at' is null);
+set local role service_role;
+select pg_temp.check_ok((select count(*)=2 from ot_approval_reminder_recipients(current_setting('ot.test_a')::uuid,1,2026,12)));
+select pg_temp.check_ok((select count(*)=0 from ot_approval_reminder_recipients(current_setting('ot.test_a')::uuid,1,2026,11)));
 set local role anon;
 select pg_temp.expect_denied($q$select ot_report_approval_groups(array[current_setting('ot.test_a')::uuid],2026,11,true)$q$);
 rollback;

@@ -102,6 +102,11 @@ async function routeRequest(route) {
     return fields.token === '234567' ? send({ access_token: passwordSetupToken, user }) : send({ error_code: 'otp_expired' }, 403);
   }
   if (endpoint.endsWith('/auth/v1/user') && req.method() === 'PUT') {
+    if (token === 'fixture-current-password-check') {
+      assert.equal(fields.current_password,permanentPassword);
+      permanentPassword = fields.password;
+      return send({});
+    }
     assert.equal(token, passwordSetupToken);
     if (recoveryEmail === provisioned.email) permanentPassword = fields.password;
     else assert.equal(fields.password, 'Fixture-new-password');
@@ -135,7 +140,7 @@ async function routeRequest(route) {
   if (managedFixture && endpoint.endsWith('/ot_approval_home')) {
     return send({ review_projects:actor === admin ? ['pr-b'] : [], submit_projects:[] });
   }
-  if (reportGroupsEnabled && /\/ot_(report_approval_groups|remind_approval_group)$/.test(endpoint)) {
+  if (reportGroupsEnabled && /(?:\/ot_(?:report_approval_groups|report_pending_requests)|\/ot-remind-approval)$/.test(endpoint)) {
     const ids = fields.p_projects ?? [fields.p_project];
     const allowed = fields.p_project_role
       ? ids.every(id => projectAdmins.some(grant => grant.active && grant.user_id === actor.id && grant.project_id === id))
@@ -146,10 +151,12 @@ async function routeRequest(route) {
       .map(group => ({ ...group, pending:currentPeriod ? group.pending : 0 }));
     if (fields.p_projects) return send(groups);
     const group = groups.find(item => item.id === fields.p_group);
+    if (endpoint.endsWith('/ot_report_pending_requests')) return send(currentPeriod
+      ? approvalRows.slice(0,group.pending).map(item => ({ ...item, id:String(item.id), year:2026, month:11 })) : []);
     if (group.project_id === 'pr-b' && currentPeriod) {
       for (const request of approvalRows.filter(row => row.state === 'pending')) request.reminded_at = '2026-11-30T12:30:00Z';
     }
-    return send(group.pending);
+    return send({ count:group.pending, email:group.project_id === 'pr-a' ? 'unconfigured' : 'attempted', sent:1, recipients:1 });
   }
   if (managedFixture && endpoint.endsWith('/ot_list_approval_requests')) return send(approvalRows);
   if (managedFixture && endpoint.endsWith('/ot_decide_approval_requests')) {
@@ -773,9 +780,14 @@ async function run() {
     reportGroups[0].pending = 1;
     await page.locator('#report-form button.primary').click();
     await reportGroupsSection.getByText('1 bảng OT đang chờ duyệt.').waitFor();
+    await reportGroupsSection.getByRole('button', { name:'Xem bảng chờ duyệt nhóm Nhóm A' }).click();
+    const pendingDetail = page.locator('#report-pending-detail');
+    await pendingDetail.locator('.month-sheet').waitFor();
+    assert.equal(await pendingDetail.getByRole('button', { name:'Duyệt phiếu này' }).count(),0);
+    await pendingDetail.getByRole('button', { name:'Đóng' }).click();
     await reportGroupsSection.getByRole('button', { name:'Nhắc duyệt nhóm Nhóm A' }).click();
-    await sleepUntilMessage(page,'Đã gửi nhắc duyệt cho 1 bảng OT.');
-    assert.ok(calls.some(call => call.actor === account.id && call.endpoint.endsWith('/ot_remind_approval_group')
+    await sleepUntilMessage(page,'Chưa cấu hình dịch vụ gửi email.');
+    assert.ok(calls.some(call => call.actor === account.id && call.endpoint.endsWith('/ot-remind-approval')
       && call.fields.p_project === 'pr-a' && call.fields.p_project_role));
     const projectWarning = page.locator('#report-export-confirm');
     await page.locator('#report-attendance').click();
@@ -811,7 +823,7 @@ async function run() {
     await systemWarning.getByText('2 bảng OT đang chờ duyệt.').waitFor();
     assert.doesNotMatch(await systemWarning.innerText(), /Nhóm A/);
     await systemWarning.getByRole('button', { name:'Nhắc duyệt nhóm Nhóm B' }).click();
-    await systemWarning.getByText('Đã gửi nhắc duyệt cho 2 bảng OT.').waitFor();
+    await systemWarning.getByText('Dịch vụ email tiếp nhận 1/1 email.').waitFor();
     const [systemPendingFile] = await Promise.all([operator.waitForEvent('download'),
       systemWarning.getByRole('button', { name:'Tiếp tục xuất' }).click()]);
     assert.equal(systemPendingFile.suggestedFilename(), 'Cham-cong-OT-B-2026-11.xlsx');
@@ -990,59 +1002,26 @@ async function run() {
     await openChange.click();
     const changeForm = firstLogin.locator('#change-account-password');
     const currentPassword = changeForm.getByLabel('Mật khẩu hiện tại');
-    const changeOtp = changeForm.getByLabel('Mã OTP');
-    const sendChangeOtp = changeForm.getByRole('button',{name:'Gửi OTP',exact:true});
-    assert.equal(await changeForm.getByLabel('Email BIDV').inputValue(),provisioned.email);
-    assert.equal(await changeForm.getByLabel('Email BIDV').isEditable(),false);
-    assert.equal(await changeOtp.isVisible(),false);
-    assert.equal(calls.slice(changeStart).some(call => /\/(token|recover)$/.test(call.endpoint)),false);
-    await sendChangeOtp.click();
-    assert.equal(calls.slice(changeStart).some(call => call.endpoint.endsWith('/recover')),false);
-    await currentPassword.fill('wrong-password');
-    await sendChangeOtp.click();
-    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại không đúng.');
-    assert.equal(calls.slice(changeStart).some(call => call.endpoint.endsWith('/recover')),false);
-    assert.equal(await currentPassword.inputValue(),'');
-
-    verifyCurrentFixture = true;
-    recoveryFailure = {status:429,body:{error_code:'over_email_send_rate_limit',
-      msg:'For security purposes, you can only request this after 34 seconds.'}};
-    await currentPassword.fill('abc869');
-    await sendChangeOtp.click();
-    await sleepUntilMessage(firstLogin,'Hãy chờ 34 giây rồi thử lại.');
-    assert.equal(await changeOtp.isVisible(),false);
-    assert.match(await firstLogin.locator('#error').innerText(),/fixture-request-id/);
-    assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),sessionBeforeChange);
-
-    recoveryFailure = undefined;
-    const beforeSend = calls.length;
-    await currentPassword.fill('abc869');
-    await sendChangeOtp.click();
-    await sleepUntilMessage(firstLogin,'Supabase đã tiếp nhận yêu cầu gửi OTP.');
-    const sendCalls = calls.slice(beforeSend).filter(call => /\/(token|recover)$/.test(call.endpoint));
-    assert.deepEqual(sendCalls.map(call => call.endpoint.split('/').at(-1)),['token','recover']);
-    assert.equal(sendCalls[1].fields.email,provisioned.email);
-    assert.equal(await currentPassword.isVisible(),false);
-    assert.equal(await changeOtp.evaluate(el => el === document.activeElement),true);
-
-    recoveryFailure = {status:500,body:{error_code:'unexpected_failure',msg:'Error sending recovery email'}};
-    await changeForm.getByRole('button',{name:'Gửi lại OTP'}).click();
-    await sleepUntilMessage(firstLogin,'POST /recover trong Auth Logs');
-    assert.equal(await changeOtp.isVisible(),true);
-    recoveryFailure = undefined;
     const newPassword = changeForm.getByLabel('Mật khẩu mới');
     const saveChange = changeForm.getByRole('button',{name:'Lưu mật khẩu'});
-    await changeOtp.fill('000001');
+    assert.equal(await changeForm.getByLabel('Email BIDV').inputValue(),provisioned.email);
+    assert.equal(await changeForm.getByLabel('Mã OTP').count(),0);
+    await currentPassword.fill('wrong-password');
     await newPassword.fill('def987');
     await saveChange.click();
-    await sleepUntilMessage(firstLogin,'Mã OTP không đúng hoặc đã hết hạn');
+    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại không đúng.');
+    assert.equal(await currentPassword.inputValue(),'');
+    assert.equal(await newPassword.inputValue(),'');
     assert.equal(permanentPassword,'abc869');
-    await changeOtp.fill('234567');
+    assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),sessionBeforeChange);
+    verifyCurrentFixture = true;
+    await currentPassword.fill('abc869');
     await newPassword.fill('def987');
     await saveChange.click();
     await sleepUntilMessage(firstLogin,'Đã lưu mật khẩu.');
     assert.equal(permanentPassword,'def987');
     assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),null);
+    assert.equal(calls.slice(changeStart).some(call => /\/(recover|verify|reauthenticate)$/.test(call.endpoint)),false);
     verifyCurrentFixture = false;
     await loginForm.locator('[name=password]').fill('def987');
     await loginForm.getByRole('button',{name:'Đăng nhập'}).click();

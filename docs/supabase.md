@@ -39,14 +39,14 @@ Dùng thông báo lỗi gốc hoặc mã yêu cầu đã che thông tin riêng t
 
 Các liên kết kích hoạt đã gửi trước đây tiếp tục mở màn đặt mật khẩu trong thời hạn hiệu lực. Tài khoản tạo mới qua màn quản trị dùng luồng tạo sẵn bên dưới.
 
-## Tạo sẵn tài khoản và đổi mật khẩu qua OTP
+## Tạo sẵn tài khoản và đổi mật khẩu
 
 1. Sau migration `202611270002_members_and_ot_approval.sql`, chạy [202612010001_provisioned_accounts.sql](../supabase/migrations/202612010001_provisioned_accounts.sql), rồi chạy [202612010002_provision_multiple_projects.sql](../supabase/migrations/202612010002_provision_multiple_projects.sql) trong **SQL Editor**. Với project đã bật tạo sẵn tài khoản, chỉ cần migration danh sách dự án và triển khai lại Edge Function ở bước 2.
 2. Vào **Edge Functions → Deploy a new function → Via Editor**. Tạo hoặc cập nhật `ot-provision-user` bằng [index.ts](../supabase/functions/ot-provision-user/index.ts). Trong **Details**, tắt **Verify JWT with legacy secret** cho function này. Function tự xác thực yêu cầu tạo tài khoản và database kiểm tra quyền theo dự án. CLI tương đương `supabase functions deploy ot-provision-user --project-ref zlvukgylpcuwpvmkuxgm --no-verify-jwt`.
 3. Trong cấu hình đăng nhập **Authentication → Sign In / Providers → Email**, đặt **Minimum password length** là `6` nếu đang cao hơn. Trong **Authentication → Emails → Reset password**, dùng `{{ .Token }}` để gửi mã OTP. Mẫu đăng ký **Confirm signup** vẫn phục vụ người tự đăng ký.
 4. Quản trị viên nhập họ tên, mã cán bộ, email BIDV và có thể chọn đơn vị. Ô **Mật khẩu tạm** điền sẵn `123456` và cho sửa. Cả hai vai trò quản trị chọn dự án ngay khi tạo. Danh sách mở đầu chưa chọn dự án nào. Quản trị dự án cần chọn ít nhất một dự án do mình quản lý. Đặt đơn vị **Ban QLPTCB** nếu cần thêm tài khoản vào nhóm duyệt trước ngày sử dụng.
 5. Supabase Auth tạo tài khoản bằng bí mật ngẫu nhiên nội bộ. Mật khẩu tạm chỉ xác nhận yêu cầu đổi mật khẩu lần đầu. Người dùng nhận OTP qua email BIDV, nhập mã và đặt mật khẩu mới khác mã tạm, sau đó đăng nhập lại. Có thể dùng **Quên mật khẩu** để lấy OTP nếu cần.
-6. Người đã đăng nhập mở **Đổi mật khẩu**, nhập mật khẩu hiện tại rồi bấm **Gửi OTP**. Supabase xác thực mật khẩu hiện tại trước khi ứng dụng yêu cầu gửi mã. Nhập OTP và mật khẩu mới, bấm **Lưu mật khẩu** rồi đăng nhập lại.
+6. Người đã đăng nhập mở **Đổi mật khẩu**, nhập mật khẩu hiện tại và mật khẩu mới, bấm **Lưu mật khẩu** rồi đăng nhập lại. Luồng này xác thực lại bằng mật khẩu cũ. **Quên mật khẩu** tiếp tục dùng OTP.
 7. Nếu thư OTP chưa đến, tìm `POST /recover` trong **Logs → Auth** theo thời điểm gửi hoặc mã yêu cầu trên màn hình. Với HTTP 429, kiểm tra **Authentication → Rate Limits**. Với lỗi gửi thư, đối chiếu cấu hình SMTP và nhật ký nhà cung cấp. Với HTTP 200, kiểm tra mục thư rác, vùng cách ly thư BIDV và nội dung mẫu **Reset password** có `{{ .Token }}`.
 
 ## Duyệt OT theo nhóm và kích hoạt tự động
@@ -78,9 +78,10 @@ Khi cập nhật cơ chế lưu OT cá nhân, chạy [202612030001_personal_ot_c
 ## Nhắc duyệt từ báo cáo
 
 1. Áp dụng [202612120001_approval_reminders.sql](../supabase/migrations/202612120001_approval_reminders.sql) trong **SQL Editor** sau `202612030001_personal_ot_concurrency.sql`, rồi triển khai bản web lên GitHub Pages. Các RPC mới kiểm tra quyền quản trị tại Supabase. Khi chọn vai trò quản trị dự án, tài khoản phải có phân quyền đang hoạt động trên dự án.
-2. Dùng hai dự án thử và một kỳ có cả bảng đã lưu lẫn bảng đang chờ. Mở **Báo cáo** bằng từng vai trò quản trị. Đối chiếu tên nhóm, người duyệt chính, người duyệt thay và số bảng chờ sau khi áp dụng bộ lọc. Bấm xuất để kiểm tra cảnh báo, sau đó bấm **Nhắc duyệt** cho nhóm.
-3. Đăng nhập bằng người duyệt chính và người duyệt thay, mở **Duyệt bảng chấm OT** và chọn đúng dự án, tháng, năm. Kiểm tra cột **Nhắc duyệt** hiện thời điểm đã nhắc và bảng vẫn ở trạng thái **Chờ duyệt**. Với kỳ có số bảng chờ bằng 0, bản xuất bắt đầu ngay. Mở tệp và đối chiếu tên dự án, kỳ và tổng giờ.
-4. Dùng tài khoản chỉ quản trị dự án A để kiểm tra dự án B vắng mặt trong bộ lọc. Trên môi trường kiểm thử, dùng JWT của tài khoản này gọi `ot_report_approval_groups` và `ot_remind_approval_group` cho B. Cả hai RPC phải từ chối với SQLSTATE `42501`. Bộ kiểm thử [approval-reminders.sql](../supabase/tests/approval-reminders.sql) tái hiện các kiểm tra quyền và luồng nhắc trên PostgreSQL đã nạp fixture và toàn bộ migration.
+2. Áp dụng `202612120002_approval_request_details_and_email.sql` và triển khai Edge Function `ot-remind-approval` với `--no-verify-jwt` vì hàm tự xác minh phiên bằng Supabase Auth. Trong **Edge Functions → Secrets**, đặt `RESEND_API_KEY` và `OT_APPROVAL_EMAIL_FROM` với địa chỉ gửi thuộc miền đã xác minh tại Resend. Khi thiếu cấu hình email, ứng dụng vẫn lưu lời nhắc và báo rõ trạng thái email.
+3. Dùng hai dự án thử và một kỳ có cả bảng đã lưu lẫn bảng đang chờ. Mở **Báo cáo** bằng từng vai trò quản trị. Đối chiếu tên nhóm, người duyệt chính, người duyệt thay và số bảng chờ sau khi áp dụng bộ lọc. Bấm **Xem bảng OT** để xem chi tiết theo ngày. Bấm xuất để kiểm tra cảnh báo, sau đó bấm **Nhắc duyệt** cho nhóm.
+4. Đăng nhập bằng người duyệt chính và người duyệt thay, mở **Duyệt bảng chấm OT** và chọn đúng dự án, tháng, năm. Kiểm tra cột **Nhắc duyệt** hiện thời điểm đã nhắc và bảng vẫn ở trạng thái **Chờ duyệt**. Với kỳ có số bảng chờ bằng 0, bản xuất bắt đầu ngay. Mở tệp và đối chiếu tên dự án, kỳ và tổng giờ.
+5. Dùng tài khoản chỉ quản trị dự án A để kiểm tra dự án B vắng mặt trong bộ lọc. Trên môi trường kiểm thử, dùng JWT của tài khoản này gọi `ot_report_approval_groups` và `ot_remind_approval_group` cho B. Cả hai RPC phải từ chối với SQLSTATE `42501`. Bộ kiểm thử [approval-reminders.sql](../supabase/tests/approval-reminders.sql) tái hiện các kiểm tra quyền và luồng nhắc trên PostgreSQL đã nạp fixture và toàn bộ migration.
 
 ## Chuyển dữ liệu cũ
 

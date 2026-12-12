@@ -227,11 +227,12 @@ fieldset.project-account-picker { min-inline-size:0; margin:.5rem 0 .75rem; over
 #approval-selection { margin-right:auto; color:#456256; }
 .approval-logged { display:block; background:#dbece1; color:#164833; padding:.2rem .25rem; border-radius:.3rem; font-weight:750; }
 #approval-requests .table-wrap { margin-top:.65rem; }
-:is(#approval-confirm-approval, #report-export-confirm) { width:min(33rem,calc(100% - 2rem)); border:1px solid var(--ot-line); border-radius:.9rem; padding:1.25rem; color:var(--ot-ink); }
+:is(#approval-confirm-approval, #report-export-confirm, #report-pending-detail) { width:min(33rem,calc(100% - 2rem)); border:1px solid var(--ot-line); border-radius:.9rem; padding:1.25rem; color:var(--ot-ink); }
 #report-export-confirm { width:min(48rem,calc(100% - 2rem)); }
-:is(#approval-confirm-approval, #report-export-confirm)::backdrop { background:#132c225f; }
-:is(#approval-confirm-approval, #report-export-confirm) :is(h2,h3,p) { margin-bottom:.75rem; }
-:is(#approval-confirm-approval, #report-export-confirm) .account-actions { margin-bottom:0; }
+#report-pending-detail { width:min(70rem,calc(100% - 2rem)); }
+:is(#approval-confirm-approval, #report-export-confirm, #report-pending-detail)::backdrop { background:#132c225f; }
+:is(#approval-confirm-approval, #report-export-confirm, #report-pending-detail) :is(h2,h3,p) { margin-bottom:.75rem; }
+:is(#approval-confirm-approval, #report-export-confirm, #report-pending-detail) .account-actions { margin-bottom:0; }
 @media (max-width: 40rem) { .approval-group-layout { grid-template-columns:1fr; } }
 
 .account-header-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.45rem; }

@@ -1,5 +1,5 @@
-import { createSupabaseClient, normalizeEmail } from '../../src/supabase/client.mjs?v=17';
-import { mountWorkspace } from '../../src/supabase/workspace.js?v=24';
+import { createSupabaseClient, normalizeEmail } from '../../src/supabase/client.mjs?v=18';
+import { mountWorkspace } from '../../src/supabase/workspace.js?v=25';
 
 const api = createSupabaseClient();
 const auth = document.querySelector('#auth');
@@ -17,11 +17,6 @@ const passwordForm = document.querySelector('#set-password');
 const sendPasswordReset = passwordForm.querySelector('#send-password-reset');
 const cancelFirstPassword = passwordForm.querySelector('#cancel-first-password');
 const changeForm = document.querySelector('#change-account-password');
-const changeCurrent = changeForm.querySelector('#change-current');
-const changeNew = changeForm.querySelector('#change-new');
-const changeSubmit = changeForm.querySelector('#change-password-submit');
-const changeResend = changeForm.querySelector('#change-password-resend');
-const changeOtpMessage = 'Supabase đã tiếp nhận yêu cầu gửi OTP. Kiểm tra hộp thư BIDV và mục thư rác.';
 const activationForm = document.querySelector('#activate-account');
 const activationLink = '#kich-hoat=';
 let activationHash;
@@ -54,13 +49,6 @@ function setOtpStep(active) {
   register.elements.otp.value = '';
 }
 
-function setChangeStep(otpRequested) {
-  changeCurrent.hidden = changeCurrent.disabled = otpRequested;
-  changeNew.hidden = changeNew.disabled = !otpRequested;
-  changeSubmit.textContent = otpRequested ? 'Lưu mật khẩu' : 'Gửi OTP';
-  changeResend.hidden = !otpRequested;
-}
-
 function showForm(id, email) {
   setOtpStep(false);
   if (id !== activationForm.id) {
@@ -69,8 +57,6 @@ function showForm(id, email) {
   }
   passwordSession = undefined;
   passwordForm.elements.otp.required = true;
-  changeForm.elements.otp.required = true;
-  setChangeStep(false);
   passwordForm.elements.email.readOnly = false;
   passwordForm.querySelector('h1').textContent = 'Đặt mật khẩu';
   sendPasswordReset.textContent = 'Gửi mã đặt lại mật khẩu';
@@ -210,16 +196,7 @@ for (const form of authForms) {
     if (busy) return;
     const fields = Object.fromEntries(new FormData(form));
     // Clear credentials from the DOM even if a request fails.
-    if (form === changeForm && changeNew.disabled) {
-      const ownId = api.userId;
-      form.elements.currentPassword.value = '';
-      run(async () => {
-        const email = normalizeEmail(accountEmail);
-        await api.verifyCurrentPassword(email, fields.currentPassword);
-        if (api.userId === ownId && !form.hidden) await sendResetCode(email, changeOtpMessage, form);
-      });
-      return;
-    }
+    if (form === changeForm) form.elements.currentPassword.value = '';
     if (form.elements.password) form.elements.password.value = '';
     if (form.elements.otp) form.elements.otp.value = '';
     run(async () => {
@@ -264,22 +241,10 @@ for (const form of authForms) {
         if ([...fields.password].length < 6 || new TextEncoder().encode(fields.password).length > 72) {
           throw Error('Mật khẩu mới cần từ 6 ký tự và tối đa 72 byte.');
         }
-        if (passwordSession?.email !== email) {
-          if (!fields.otp) throw Error('Vui lòng nhập mã OTP đã nhận.');
-          const token = await api.verifyPasswordCode(email, fields.otp, form === changeForm ? api.userId : undefined);
-          if (form.hidden) return;
-          passwordSession = { email, token };
-          form.elements.otp.required = false;
-        }
-        try {
-          await api.resetPassword(passwordSession.token, fields.password);
-        } catch (error) {
-          if (error.status === 401) {
-            passwordSession = undefined;
-            form.elements.otp.required = true;
-            throw Error('Phiên đặt mật khẩu đã hết hạn. Hãy gửi mã đặt lại mật khẩu mới.');
-          }
-          throw error;
+        if (form === changeForm) {
+          await api.changePassword(email, fields.currentPassword, fields.password);
+        } else {
+          await resetPassword(email, fields);
         }
         if (form.hidden) return;
         const ending = api.signOut();
@@ -353,11 +318,32 @@ async function requireFirstPassword(email, sendCode) {
   }
 }
 
-async function sendResetCode(email, message, form = passwordForm) {
+async function resetPassword(email, fields) {
+  if (passwordSession?.email !== email) {
+
+    if (!fields.otp) throw Error('Vui lòng nhập mã OTP đã nhận.');
+    const token = await api.verifyPasswordCode(email, fields.otp);
+    if (passwordForm.hidden) return;
+    passwordSession = { email, token };
+    passwordForm.elements.otp.required = false;
+  }
+  try {
+    await api.resetPassword(passwordSession.token, fields.password);
+  } catch (error) {
+    if (error.status === 401) {
+      passwordSession = undefined;
+      passwordForm.elements.otp.required = true;
+      throw Error('Phiên đặt mật khẩu đã hết hạn. Hãy gửi mã đặt lại mật khẩu mới.');
+    }
+    throw error;
+  }
+}
+
+async function sendResetCode(email, message) {
+  const form = passwordForm;
   await api.sendPasswordReset(email);
   if (form.hidden) return;
   passwordSession = undefined;
-  if (form === changeForm) setChangeStep(true);
   form.elements.otp.required = true;
   form.elements.otp.value = '';
   form.elements.otp.focus();
@@ -382,11 +368,6 @@ changePassword.addEventListener('click', () => {
     showPasswordScreen(changeForm.id, accountEmail);
     changeForm.elements.currentPassword.focus();
   });
-});
-
-changeResend.addEventListener('click', () => {
-  if (!api.userId || changeForm.hidden || changeNew.disabled) return;
-  run(() => sendResetCode(normalizeEmail(accountEmail), changeOtpMessage, changeForm));
 });
 
 cancelPassword.addEventListener('click', () => {

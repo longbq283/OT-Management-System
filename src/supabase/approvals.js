@@ -8,6 +8,26 @@ const statusLabels = { pending:'Chờ duyệt', approved:'Đã duyệt', returne
 const sum = row => row.nt_minutes + row.nn_minutes;
 const reminderDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
+export function renderApprovalDetail(current, year, month, controls = '') {
+  const { row, days } = current;
+  const recorded = new Map(row.days.map(day => [Number(day.date.slice(-2)),day]));
+  const limits = current.limits ?? days.map(defaultLimit);
+  return `<section class="manual-review">
+    <div class="pane-heading"><h3>Bảng chấm OT · ${esc(row.full_name)} · ${month}/${year}</h3><span class="period-status" data-open="${current.state === 'approved'}">${statusLabels[current.state]}</span></div>
+    ${monthLegend()}
+    ${renderMonthGrid(year, month, days, { label:'Bảng chấm OT cả tháng của ' + row.full_name, rows:[
+      {label:'Loại ngày',cell:type=>type},
+      {label:'Giới hạn (giờ)',cell:(_,day)=>hours(limits[day-1])},
+      {label:'Số giờ OT',cell:(_,day)=>recorded.has(day) ? '<strong class="approval-logged">' + hours(recorded.get(day).minutes) + '</strong>' : ''}
+    ] })}
+    <div class="month-actions"><output>Tổng OT ${hours(sum(row))} giờ</output></div>
+    <div class="manual-review">${table(['Mã cán bộ','Họ tên','Đơn vị (Ban/TT)','NT (giờ)','NN gồm L (giờ)','OT (giờ)'],
+      [[row.employee_code,row.full_name,row.unit,hours(row.nt_minutes),hours(row.nn_minutes),hours(sum(row))]])}</div>
+    ${current.reason ? '<p class="account-muted">Lý do trả lại: ' + esc(current.reason) + '</p>' : ''}
+    ${controls}
+  </section>`;
+}
+
 export function mountApprovalGroups(target, state, { api,action,alive,notice }) {
   if (!target) return null;
   const projects = state.projects.filter(item => item.status === 'active');
@@ -220,27 +240,12 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
     const detail = target.querySelector('#approval-review-detail');
     detail.replaceChildren();
     if (!current) return;
-    const { row, days } = current;
-    const recorded = new Map(row.days.map(day => [Number(day.date.slice(-2)),day]));
-    const limits = current.limits ?? days.map(defaultLimit);
-    detail.innerHTML = `<section class="manual-review">
-      <div class="pane-heading"><h3>Bảng chấm OT · ${esc(row.full_name)} · ${month}/${year}</h3><span class="period-status" data-open="${current.state === 'approved'}">${statusLabels[current.state]}</span></div>
-      ${monthLegend()}
-      ${renderMonthGrid(year, month, days, { label:'Bảng chấm OT cả tháng của ' + row.full_name, rows:[
-        {label:'Loại ngày',cell:type=>type},
-        {label:'Giới hạn (giờ)',cell:(_,day)=>hours(limits[day-1])},
-        {label:'Số giờ OT',cell:(_,day)=>recorded.has(day) ? '<strong class="approval-logged">' + hours(recorded.get(day).minutes) + '</strong>' : ''}
-      ] })}
-      <div class="month-actions"><output>Tổng OT ${hours(sum(row))} giờ</output></div>
-      <div class="manual-review">${table(['Mã cán bộ','Họ tên','Đơn vị (Ban/TT)','NT (giờ)','NN gồm L (giờ)','OT (giờ)'],
-        [[row.employee_code,row.full_name,row.unit,hours(row.nt_minutes),hours(row.nn_minutes),hours(sum(row))]])}</div>
-      ${current.reason ? '<p class="account-muted">Lý do trả lại: ' + esc(current.reason) + '</p>' : ''}
-      ${current.state === 'pending' ? '<div class="account-actions approval-review-actions"><button type="button" id="approval-return-one">Trả lại</button>' +
+    const controls = current.state === 'pending' ? '<div class="account-actions approval-review-actions"><button type="button" id="approval-return-one">Trả lại</button>' +
         '<button type="button" class="primary" id="approval-approve-one">Duyệt phiếu này</button></div>' +
         '<dialog id="approval-return-dialog" aria-label="Trả lại phiếu"><h2>Trả lại phiếu OT</h2><form method="dialog">' +
         '<label>Lý do trả lại<textarea name="reason" required maxlength="500"></textarea></label>' +
-        '<div class="account-actions"><button formnovalidate value="cancel">Quay lại</button><button class="primary" value="return">Xác nhận trả lại</button></div></form></dialog>' : ''}
-    </section>`;
+        '<div class="account-actions"><button formnovalidate value="cancel">Quay lại</button><button class="primary" value="return">Xác nhận trả lại</button></div></form></dialog>' : '';
+    detail.innerHTML = renderApprovalDetail(current, year, month, controls);
     if (current.state !== 'pending') return;
     detail.querySelector('#approval-approve-one').onclick = () => confirm([current]);
     detail.querySelector('#approval-return-one').onclick = () => {
