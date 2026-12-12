@@ -211,7 +211,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
         const group = groups.find(item => item.id === button.dataset.remindGroup);
         button.onclick = () => action(async () => {
           try {
-            const { count, email, sent, recipients } = await api.remindApproval(sendScope(group));
+            const { count, email, sent, recipients, skipped = 0 } = await api.remindApproval(sendScope(group));
             if (!alive()) return;
             if (!count) {
               feedback('Không còn bảng OT chờ duyệt trong nhóm này.');
@@ -220,8 +220,10 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
             const prefix = 'Đã gửi nhắc duyệt trong ứng dụng cho ' + count + ' bảng OT.';
             const emailStatus = email === 'unconfigured' ? ' Chưa cấu hình dịch vụ gửi email.'
               : email === 'failed' ? ' Không thể gửi email.'
+              : email === 'gmail_auth_failed' ? ' Gmail từ chối đăng nhập. Kiểm tra mật khẩu ứng dụng trong Supabase.'
               : !recipients ? ' Không có người nhận đủ điều kiện gửi email.'
-              : ' Dịch vụ email tiếp nhận ' + sent + '/' + recipients + ' email.';
+              : ' Dịch vụ email tiếp nhận ' + sent + '/' + recipients + ' email.' +
+                (skipped ? ' Bỏ qua ' + skipped + ' lượt nhắc trùng trong cùng khoảng 30 phút.' : '');
             feedback(prefix + emailStatus);
           } catch (error) {
             if (alive() && error.status !== 401) feedback(error.message, true);

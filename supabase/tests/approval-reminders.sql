@@ -105,7 +105,14 @@ select pg_temp.check_ok((select count(*)=2 and sum(total_minutes)=180 from publi
 update public.ot_approval_requests set state = 'returned' where id=11;
 set local role authenticated;
 select pg_temp.check_ok(ot_list_approval_requests(current_setting('ot.test_a')::uuid,2026,11)->0->>'reminded_at' is null);
+select set_config('ot.test_email_key',
+  'ot-10000000-0000-0000-0000-000000000001-1-2026-12-00000000-0000-0000-0000-000000000004-1',true);
+select pg_temp.expect_denied($q$select ot_claim_approval_email(current_setting('ot.test_email_key'))$q$);
 set local role service_role;
+select pg_temp.check_ok(ot_claim_approval_email(current_setting('ot.test_email_key')));
+select pg_temp.check_ok(not ot_claim_approval_email(current_setting('ot.test_email_key')));
+select pg_temp.check_ok(ot_claim_approval_email(current_setting('ot.test_email_key'),true));
+select pg_temp.check_ok(ot_claim_approval_email(current_setting('ot.test_email_key')));
 select pg_temp.check_ok((select count(*)=2 from ot_approval_reminder_recipients(current_setting('ot.test_a')::uuid,1,2026,12)));
 select pg_temp.check_ok((select count(*)=0 from ot_approval_reminder_recipients(current_setting('ot.test_a')::uuid,1,2026,11)));
 set local role anon;
