@@ -47,6 +47,11 @@ const joined = { id:'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', email:'fixture-join@
 const approvalRows = [1,2].map(id => ({id,state:'pending',group:'Nhóm giả lập',days:Array(30).fill('NT'),
   limits:Array(30).fill(120),row:{employee_code:'00000023',full_name:'Cán bộ ' + id,unit:'Ban QLPTCB',
   nt_minutes:60,nn_minutes:0,days:[{date:'2026-11-02',type:'NT',minutes:60}]}}));
+const reportGroups = [
+  { id:'11', project_id:'pr-a', name:'Nhóm A', reviewer:'Trưởng nhóm A', backup:'Người duyệt thay A', pending:0 },
+  { id:'12', project_id:'pr-b', name:'Nhóm B', reviewer:'Trưởng nhóm B', backup:null, pending:2 }
+];
+let reportGroupsEnabled = false;
 
 async function routeRequest(route) {
   const req = route.request();
@@ -129,6 +134,22 @@ async function routeRequest(route) {
   }
   if (managedFixture && endpoint.endsWith('/ot_approval_home')) {
     return send({ review_projects:actor === admin ? ['pr-b'] : [], submit_projects:[] });
+  }
+  if (reportGroupsEnabled && /\/ot_(report_approval_groups|remind_approval_group)$/.test(endpoint)) {
+    const ids = fields.p_projects ?? [fields.p_project];
+    const allowed = fields.p_project_role
+      ? ids.every(id => projectAdmins.some(grant => grant.active && grant.user_id === actor.id && grant.project_id === id))
+      : actor === admin;
+    if (!allowed) return send({ code:'42501', message:'Project administrator required' },403);
+    const currentPeriod = fields.p_year === 2026 && (fields.p_month === 11 || fields.p_month === null);
+    const groups = reportGroups.filter(group => ids.includes(group.project_id))
+      .map(group => ({ ...group, pending:currentPeriod ? group.pending : 0 }));
+    if (fields.p_projects) return send(groups);
+    const group = groups.find(item => item.id === fields.p_group);
+    if (group.project_id === 'pr-b' && currentPeriod) {
+      for (const request of approvalRows.filter(row => row.state === 'pending')) request.reminded_at = '2026-11-30T12:30:00Z';
+    }
+    return send(group.pending);
   }
   if (managedFixture && endpoint.endsWith('/ot_list_approval_requests')) return send(approvalRows);
   if (managedFixture && endpoint.endsWith('/ot_decide_approval_requests')) {
@@ -721,8 +742,22 @@ async function run() {
     await sleepUntilMessage(page, 'Đã gỡ thành viên khỏi dự án.');
     assert.ok(memberships.some(row => row.project_id === 'pr-a' && row.user_id === admin.id && !row.active));
 
+    reportGroupsEnabled = true;
+    await page.locator('#refresh-ot').click();
+    await sleepUntilMessage(page, 'Đã tải dữ liệu mới nhất.');
     await page.locator('[data-pane=report]').click();
+    await page.getByText('Để xuất bảng trình ký, chọn một dự án cụ thể trong ô Dự án.').waitFor();
+    assert.equal(await page.locator('#report-attendance').isDisabled(), true);
+    assert.deepEqual(await page.locator('#report-form [name=project] option').evaluateAll(items =>
+      items.map(item => item.value)), ['all', 'pr-a']);
     await fillPeriod(page, '#report-form', 'pr-a');
+    await page.locator('#report-form button.primary').click();
+    await page.getByText('Không có bảng OT chờ duyệt.', { exact:true }).waitFor();
+    const reportGroupsSection = page.locator('section[aria-labelledby=report-groups-title]');
+    assert.match(await reportGroupsSection.innerText(), /Nhóm A\s+Trưởng nhóm A\s+Người duyệt thay A/);
+    assert.doesNotMatch(await reportGroupsSection.innerText(), /Nhóm B/);
+    // Another session changes the calendar after this workspace loaded it.
+    calendars.find(row => row.project_id === 'pr-a' && row.year === 2026 && row.month === 11).days[3] = 'NN';
     const [attendance] = await Promise.all([page.waitForEvent('download'), page.locator('#report-attendance').click()]);
     assert.equal(attendance.suggestedFilename(), 'Cham-cong-OT-A-2026-11.xlsx');
     const signingSheet = XLSX.read(readFileSync(await attendance.path()), { type: 'buffer' }).Sheets['Chấm công OT'];
@@ -730,9 +765,82 @@ async function run() {
     assert.equal(signingSheet.C8.v, 'Ban cũ giả lập');
     assert.equal(signingSheet.D8.v, 20);
     assert.equal(signingSheet.E7.v, 'L');
+    assert.equal(signingSheet.G7.v, 'NN');
     assert.equal(signingSheet.AJ8.v, 5);
     assert.equal(signingSheet.AK9.v, 25);
     assert.equal(signingSheet.C13.v, 'Lập bảng');
+
+    reportGroups[0].pending = 1;
+    await page.locator('#report-form button.primary').click();
+    await reportGroupsSection.getByText('1 bảng OT đang chờ duyệt.').waitFor();
+    await reportGroupsSection.getByRole('button', { name:'Nhắc duyệt nhóm Nhóm A' }).click();
+    await sleepUntilMessage(page,'Đã gửi nhắc duyệt cho 1 bảng OT.');
+    assert.ok(calls.some(call => call.actor === account.id && call.endpoint.endsWith('/ot_remind_approval_group')
+      && call.fields.p_project === 'pr-a' && call.fields.p_project_role));
+    const projectWarning = page.locator('#report-export-confirm');
+    await page.locator('#report-attendance').click();
+    await projectWarning.waitFor();
+    await projectWarning.getByRole('button', { name:'Quay lại' }).click();
+    await projectWarning.waitFor({state:'hidden'});
+    await page.locator('#report-attendance').click();
+    await projectWarning.waitFor();
+    const [projectPendingFile] = await Promise.all([page.waitForEvent('download'),
+      projectWarning.getByRole('button', { name:'Tiếp tục xuất' }).click()]);
+    assert.equal(projectPendingFile.suggestedFilename(), attendance.suggestedFilename());
+
+    const firstOutsideRequest = calls.length;
+    await page.locator('#report-form [name=project]').evaluate(select => {
+      select.add(new Option('Outside scope', 'pr-b', true, true));
+      select.dispatchEvent(new Event('change'));
+    });
+    await page.locator('#report-attendance').click();
+    assert.equal(calls.length, firstOutsideRequest);
+    assert.equal(await projectWarning.isVisible(), false);
+
+    await operator.locator('[data-pane=report]').click();
+    await operator.getByText('Để xuất bảng trình ký, chọn một dự án cụ thể trong ô Dự án.').waitFor();
+    assert.equal(await operator.locator('#report-attendance').isDisabled(), true);
+    await fillPeriod(operator, '#report-form', 'all');
+    await operator.locator('#report-form button.primary').click();
+    const systemGroups = operator.locator('section[aria-labelledby=report-groups-title]');
+    await systemGroups.getByText('3 bảng OT đang chờ duyệt.').waitFor();
+    assert.match(await systemGroups.innerText(), /Nhóm B/);
+    await fillPeriod(operator, '#report-form', 'pr-b');
+    await operator.locator('#report-attendance').click();
+    const systemWarning = operator.locator('#report-export-confirm');
+    await systemWarning.getByText('2 bảng OT đang chờ duyệt.').waitFor();
+    assert.doesNotMatch(await systemWarning.innerText(), /Nhóm A/);
+    await systemWarning.getByRole('button', { name:'Nhắc duyệt nhóm Nhóm B' }).click();
+    await systemWarning.getByText('Đã gửi nhắc duyệt cho 2 bảng OT.').waitFor();
+    const [systemPendingFile] = await Promise.all([operator.waitForEvent('download'),
+      systemWarning.getByRole('button', { name:'Tiếp tục xuất' }).click()]);
+    assert.equal(systemPendingFile.suggestedFilename(), 'Cham-cong-OT-B-2026-11.xlsx');
+    const systemBook = XLSX.read(readFileSync(await systemPendingFile.path()), { type:'buffer', cellNF:true, cellStyles:true });
+    const systemSheet = systemBook.Sheets['Chấm công OT'];
+    assert.match(systemSheet.A1.v, /DỰ ÁN B /);
+    assert.equal(systemSheet.A3.v, 'CHẤM LÀM THÊM GIỜ THÁNG 11/2026');
+    assert.equal(systemSheet.B8.v, '00000023');
+    assert.equal(systemSheet.B8.t, 's');
+    assert.equal(systemSheet.C8.v, 'Ban mới giả lập');
+    assert.equal(systemSheet.D8.v, 12);
+    assert.equal(systemSheet.AK8.f, 'SUM(D8:AH8)');
+    assert.equal(systemSheet.AK8.v, 25);
+    assert.equal(systemSheet['!merges'].length, 5);
+    assert.ok(systemBook.Workbook.Names.some(name => name.Name === '_xlnm.Print_Area'));
+    reportGroups[1].pending = 0;
+    const [systemFile] = await Promise.all([operator.waitForEvent('download'), operator.locator('#report-attendance').click()]);
+    assert.equal(systemFile.suggestedFilename(), systemPendingFile.suggestedFilename());
+    assert.equal(await systemWarning.isVisible(), false);
+    await operator.locator('#report-form [name=project]').selectOption('all');
+    await operator.locator('#report-form [name=mode]').selectOption('yearly');
+    await operator.locator('#report-form button.primary').click();
+    await operator.getByRole('heading', { name:'Nhóm duyệt OT · Năm 2026' }).waitFor();
+    await operator.locator('#report-csv').click();
+    await systemWarning.getByText('1 bảng OT đang chờ duyệt.').waitFor();
+    await systemWarning.getByRole('button', { name:'Quay lại' }).click();
+    assert.ok(calls.some(call => call.actor === admin.id && call.endpoint.endsWith('/ot_report_approval_groups')
+      && call.fields.p_projects.length === 2 && call.fields.p_month === null && !call.fields.p_project_role));
+    await operator.locator('[data-pane=management]').click();
 
     await grantForm.locator('[name=project]').selectOption('pr-a');
     await grantForm.locator('[name=active]').selectOption('false');
@@ -807,14 +915,18 @@ async function run() {
     await login(manager,admin);
     assert.equal(await manager.locator('[data-pane=backup]').count(),0);
     await manager.locator('[data-pane=review]').click();
+    await manager.locator('#approval-review-year').fill('2026');
+    await manager.locator('#approval-review-month').selectOption('11');
     const details = manager.locator('#approval-review-detail .month-sheet');
     await details.waitFor();
+    assert.equal(await manager.getByText('Đã nhắc', {exact:true}).count(), 2);
     assert.equal(await details.locator('thead th').count(),31);
     assert.equal(await details.locator('input').count(),0);
     await manager.getByRole('checkbox',{name:'Chọn tất cả phiếu chờ'}).check();
     await manager.getByRole('button',{name:'Duyệt đã chọn'}).click();
     await manager.getByRole('dialog').getByRole('button',{name:'Xác nhận duyệt',exact:true}).click();
     await sleepUntilMessage(manager,'Đã duyệt 2 phiếu OT.');
+    assert.equal(await manager.getByText('Đã nhắc', {exact:true}).count(), 0);
     await manager.locator('[data-role=system]').click();
     await manager.locator('[data-pane=management]').click();
     await manager.locator('#admin-account [name=user]').selectOption(joined.id);

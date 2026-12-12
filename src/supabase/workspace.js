@@ -1,11 +1,11 @@
-import { approvalPane, groupPane, mountApproval, mountApprovalGroups } from './approvals.js';
+import { approvalPane, groupPane, mountApproval, mountApprovalGroups } from './approvals.js?v=2';
 import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=12';
 import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=10';
 import { renderCalendar, renderCalendarPeriod } from './calendar.js?v=7';
 import { defaultLimit, durationMinutes, durationValue } from './month-grid.js?v=7';
 import { bindMigration } from './migration.js?v=8';
 import { fromDatabase, periodKey } from './records.mjs';
-import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport } from './report.js?v=9';
+import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, renderReportGroups } from './report.js?v=10';
 import { bindUpload, renderUpload } from './upload.js?v=13';
 import { download } from './ui.mjs';
 
@@ -64,7 +64,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     if (busy || !alive()) return;
     busy = true;
     notice();
-    const buttons = [...root.querySelectorAll('button')].filter(button => !button.disabled);
+    const buttons = [...root.querySelectorAll('button')].filter(button => !button.disabled && !button.closest('dialog:not([open])'));
     buttons.forEach(button => { button.disabled = true; });
     try {
       await run();
@@ -75,7 +75,9 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       }
     } finally {
       busy = false;
-      buttons.forEach(button => { button.disabled = false; });
+      buttons.forEach(button => {
+        button.disabled = button.id === 'report-attendance' && button.form?.elements.project.value === 'all';
+      });
     }
   }
 
@@ -183,22 +185,100 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       if (open.has(summary.textContent)) summary.parentElement.open = true;
     }
 
-    function bindReport() {
-      on('#report-xlsx', 'click', () => action(() => exportXlsx(state, alive)));
-      on('#report-csv', 'click', () => action(async () => exportCsv(getReport(state))));
-      const form = root.querySelector('#report-form');
-      if (!member) on('#report-attendance', 'click', () => {
-        if (!form.reportValidity()) return;
-        const fields = new FormData(form);
-        action(async () => {
-          if (!state.projects.some(project => project.id === fields.get('project'))) {
-            throw Error('Chọn một dự án cụ thể để xuất bảng trình ký.');
+    function approvalScope({ project, year, month, reportMode }) {
+      return {
+        p_projects: state.projects.filter(item => project === 'all' || item.id === project).map(item => item.id),
+        p_year: year, p_month: reportMode === 'yearly' ? null : month, p_project_role: !central
+      };
+    }
+
+    async function readApprovalGroups(scope) {
+      if (member || !scope.p_projects.length) return [];
+      try {
+        return await api.rpc('ot_report_approval_groups', scope);
+      } catch (error) {
+        if (isMissingRpc(error)) return null;
+        throw error;
+      }
+    }
+
+    function bindReminders(container, groups, scope, feedback) {
+      for (const button of container.querySelectorAll('[data-remind-group]')) {
+        const group = groups.find(item => item.id === button.dataset.remindGroup);
+        button.onclick = () => action(async () => {
+          try {
+            const count = await api.rpc('ot_remind_approval_group', {
+              p_project: group.project_id, p_group: group.id, p_year: scope.p_year,
+              p_month: scope.p_month, p_project_role: scope.p_project_role
+            });
+            if (alive()) feedback(count ? 'Đã gửi nhắc duyệt cho ' + count + ' bảng OT.' : 'Không còn bảng OT chờ duyệt trong nhóm này.');
+          } catch (error) {
+            if (alive() && error.status !== 401) feedback(error.message, true);
+            else throw error;
           }
-          const entries = await readEntries({ project_id: 'eq.' + fields.get('project'),
-            year: 'eq.' + fields.get('year'), month: 'eq.' + fields.get('month'), active: 'eq.true' });
-          if (alive()) await exportAttendance({ ...state, entries: entries.map(fromDatabase) }, fields, findCalendar, alive);
         });
+      }
+    }
+
+    async function confirmExport(scope, run) {
+      const groups = await readApprovalGroups(scope);
+      if (!alive()) return;
+      const pending = groups?.filter(group => group.pending > 0) ?? [];
+      if (!pending.length) return run();
+      const dialog = root.querySelector('#report-export-confirm');
+      const groupPanel = dialog.querySelector('#report-export-groups');
+      const feedback = dialog.querySelector('#report-export-feedback');
+      const periodLabel = scope.p_month === null ? 'năm ' + scope.p_year : 'tháng ' + scope.p_month + '/' + scope.p_year;
+      dialog.querySelector('#report-export-warning').textContent =
+        'Tệp xuất cho ' + periodLabel + ' chỉ gồm giờ OT đã lưu. Bạn có thể gửi nhắc duyệt trước khi xuất.';
+      groupPanel.innerHTML = renderReportGroups(state.projects, pending);
+      feedback.textContent = '';
+      bindReminders(groupPanel, pending, scope, (message, error) => {
+        feedback.textContent = message;
+        if (error) notice(message, true);
       });
+      dialog.returnValue = '';
+      dialog.showModal();
+      dialog.addEventListener('close', () => {
+        if (dialog.returnValue === 'export') void action(run);
+      }, { once: true });
+    }
+
+    function bindReport(groups, scope) {
+      const startExport = run => action(() => member ? run() : confirmExport(scope, run));
+      on('#report-xlsx', 'click', () => startExport(() => exportXlsx(state, alive)));
+      on('#report-csv', 'click', () => startExport(async () => exportCsv(getReport(state))));
+      const form = root.querySelector('#report-form');
+      if (!member) {
+        const button = form.querySelector('#report-attendance');
+        const hint = form.querySelector('#report-attendance-scope');
+        const updateAttendanceScope = () => {
+          button.disabled = form.elements.project.value === 'all';
+          hint.textContent = button.disabled
+            ? 'Để xuất bảng trình ký, chọn một dự án cụ thể trong ô Dự án.'
+            : 'Bảng trình ký gồm toàn bộ giờ OT đã lưu của dự án trong tháng và năm đã chọn.';
+        };
+        updateAttendanceScope();
+        form.elements.project.onchange = updateAttendanceScope;
+        bindReminders(root.querySelector('#pane-report'), groups ?? [], scope, notice);
+        button.onclick = () => {
+          if (!form.reportValidity()) return;
+          const fields = new FormData(form);
+          const project = state.projects.find(item => item.id === fields.get('project'));
+          if (!project) return;
+          const year = Number(fields.get('year'));
+          const month = Number(fields.get('month'));
+          const query = { project_id: 'eq.' + project.id, year: 'eq.' + year, month: 'eq.' + month };
+          void action(() => confirmExport(approvalScope({ project: project.id, year, month }), async () => {
+            const [entries, { calendars }] = await Promise.all([
+              readEntries({ ...query, active: 'eq.true' }), readCalendars(query)
+            ]);
+            if (alive()) await exportAttendance({
+              project, year, month, calendar: calendars?.[0]?.days, entries: entries.map(fromDatabase)
+            }, alive);
+          }));
+        };
+      }
       form.onsubmit = filterReport;
     }
     function filterReport(event) {
@@ -210,15 +290,20 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     async function loadReport(filters) {
       const panel = root.querySelector('#pane-report');
       if (!Object.keys(filters).length) panel.innerHTML = renderReport(state, null);
-      const { year, month, reportMode } = { ...state, ...filters };
-      const entries = await readEntries({ year: 'eq.' + year,
-        ...(reportMode === 'monthly' && { or: '(active.eq.true,month.eq.' + month + ')' }) });
+      const nextState = { ...state, ...filters };
+      const { year, month, reportMode } = nextState;
+      const scope = approvalScope(nextState);
+      const [entries, groups] = await Promise.all([
+        readEntries({ year: 'eq.' + year,
+          ...(reportMode === 'monthly' && { or: '(active.eq.true,month.eq.' + month + ')' }) }),
+        readApprovalGroups(scope)
+      ]);
       if (!alive()) return;
       Object.assign(state, filters, { entries: entries.map(fromDatabase) });
       const next = document.createElement('template');
-      next.innerHTML = renderReport(state, getReport(state)).trim();
+      next.innerHTML = renderReport(state, getReport(state), groups).trim();
       panel.replaceChildren(next.content);
-      bindReport();
+      bindReport(groups, scope);
     }
     if (root.querySelector('#export-backup')) on('#export-backup', 'click', () => action(async () => {
       const [entries, { calendars }] = await Promise.all([readEntries(), readCalendars()]);

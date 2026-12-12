@@ -6,6 +6,7 @@ export const groupPane = '<section class="account-card" id="approval-groups"></s
 export const approvalPane = '<section class="account-card" id="approval-requests"></section>';
 const statusLabels = { pending:'Chờ duyệt', approved:'Đã duyệt', returned:'Trả lại' };
 const sum = row => row.nt_minutes + row.nn_minutes;
+const reminderDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
 export function mountApprovalGroups(target, state, { api,action,alive,notice }) {
   if (!target) return null;
@@ -146,10 +147,12 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
         aria-current="${status === key}" data-review-state="${key}">${label} (${all.filter(item => item.state === key).length})</button>`).join('')}</div>
       ${visible.length ? `<div class="table-wrap"><table><thead><tr>
         ${pending.length ? '<th scope="col"><input type="checkbox" id="approval-select-all" aria-label="Chọn tất cả phiếu chờ"></th>' : ''}
-        <th scope="col">Cán bộ</th><th scope="col">Mã cán bộ</th><th scope="col">Nhóm</th><th scope="col">Tổng OT (giờ)</th><th scope="col">Bảng chấm</th>
+        <th scope="col">Cán bộ</th><th scope="col">Mã cán bộ</th><th scope="col">Nhóm</th><th scope="col">Tổng OT (giờ)</th>
+        ${pending.length ? '<th scope="col">Nhắc duyệt</th>' : ''}<th scope="col">Bảng chấm</th>
       </tr></thead><tbody>${visible.map(item => `<tr>
         ${pending.length ? `<td><input type="checkbox" data-review-check="${item.id}" aria-label="Chọn phiếu của ${esc(item.row.full_name)}" ${checked.has(item.id) ? 'checked' : ''}></td>` : ''}
         <td>${esc(item.row.full_name)}</td><td>${esc(item.row.employee_code)}</td><td>${esc(item.group)}</td><td>${hours(sum(item.row))}</td>
+        ${pending.length ? `<td>${item.reminded_at ? `<strong>Đã nhắc</strong> · ${esc(reminderDate.format(new Date(item.reminded_at)))}` : '—'}</td>` : ''}
         <td><button type="button" data-open-request="${item.id}" aria-label="Xem bảng chấm của ${esc(item.row.full_name)}" aria-current="${current?.id === item.id}">Xem bảng chấm</button></td>
       </tr>`).join('')}</tbody></table></div>` : '<p class="account-muted">Không có phiếu ở trạng thái này.</p>'}
       ${pending.length ? '<div class="account-actions approval-review-actions"><span id="approval-selection" aria-live="polite"></span>' +

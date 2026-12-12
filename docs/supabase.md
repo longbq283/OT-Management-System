@@ -72,8 +72,15 @@ Khi cập nhật cơ chế lưu OT cá nhân, chạy [202612030001_personal_ot_c
 ## Bảng chấm công trình ký
 
 - Thành viên điền **Đơn vị (Ban/TT)** ngay trên bảng nhập. Đơn vị được gợi ý từ kỳ đã lưu gần nhất đến thời điểm đang nhập. Nếu chuyển đơn vị, sửa trước khi lưu kỳ mới. Hồ sơ của các kỳ trước giữ đơn vị tại thời điểm lưu.
-- Quản trị hệ thống hoặc quản trị dự án vào **Báo cáo**, chọn một dự án, tháng, năm rồi bấm **Xuất bảng trình ký**. Tệp Excel chứa toàn bộ giờ đã lưu của dự án trong kỳ, theo bố cục họ tên, mã cán bộ, đơn vị, từng ngày, loại ngày, tổng NT/NN và khu vực **Lập bảng** / **Phó Giám đốc Ban**. Bản xuất đặt in ngang A3 và giữ mã cán bộ dạng văn bản.
+- Quản trị hệ thống hoặc quản trị dự án vào **Báo cáo**, chọn một dự án, tháng, năm rồi bấm **Xuất bảng trình ký**. Ở **Tất cả dự án**, chọn dự án cụ thể trong ô **Dự án** để bật nút xuất. Tệp Excel chứa toàn bộ giờ đã lưu của dự án trong tháng đã chọn, theo bố cục họ tên, mã cán bộ, đơn vị, từng ngày, loại ngày, tổng NT/NN và khu vực **Lập bảng** / **Phó Giám đốc Ban**. Bản xuất đặt in ngang A3 và giữ mã cán bộ dạng văn bản.
 - Để tránh một bảng có tổng sai, cần có chi tiết theo ngày, đơn vị và loại ngày thống nhất trong dữ liệu đã lưu. Nếu lịch đã đổi sau khi một số người nhập và các bản ghi cùng ngày có phân loại khác nhau, rà soát và lưu lại trước khi xuất. Báo cáo phân tích thường vẫn có thể xuất riêng.
+
+## Nhắc duyệt từ báo cáo
+
+1. Áp dụng [202612120001_approval_reminders.sql](../supabase/migrations/202612120001_approval_reminders.sql) trong **SQL Editor** sau `202612030001_personal_ot_concurrency.sql`, rồi triển khai bản web lên GitHub Pages. Các RPC mới kiểm tra quyền quản trị tại Supabase. Khi chọn vai trò quản trị dự án, tài khoản phải có phân quyền đang hoạt động trên dự án.
+2. Dùng hai dự án thử và một kỳ có cả bảng đã lưu lẫn bảng đang chờ. Mở **Báo cáo** bằng từng vai trò quản trị. Đối chiếu tên nhóm, người duyệt chính, người duyệt thay và số bảng chờ sau khi áp dụng bộ lọc. Bấm xuất để kiểm tra cảnh báo, sau đó bấm **Nhắc duyệt** cho nhóm.
+3. Đăng nhập bằng người duyệt chính và người duyệt thay, mở **Duyệt bảng chấm OT** và chọn đúng dự án, tháng, năm. Kiểm tra cột **Nhắc duyệt** hiện thời điểm đã nhắc và bảng vẫn ở trạng thái **Chờ duyệt**. Với kỳ có số bảng chờ bằng 0, bản xuất bắt đầu ngay. Mở tệp và đối chiếu tên dự án, kỳ và tổng giờ.
+4. Dùng tài khoản chỉ quản trị dự án A để kiểm tra dự án B vắng mặt trong bộ lọc. Trên môi trường kiểm thử, dùng JWT của tài khoản này gọi `ot_report_approval_groups` và `ot_remind_approval_group` cho B. Cả hai RPC phải từ chối với SQLSTATE `42501`. Bộ kiểm thử [approval-reminders.sql](../supabase/tests/approval-reminders.sql) tái hiện các kiểm tra quyền và luồng nhắc trên PostgreSQL đã nạp fixture và toàn bộ migration.
 
 ## Chuyển dữ liệu cũ
 
