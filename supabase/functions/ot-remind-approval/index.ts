@@ -1,3 +1,4 @@
+import { deliver } from "./delivery.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.107.0";
 import nodemailer from "npm:nodemailer@10.6.6";
 
@@ -56,8 +57,6 @@ Deno.serve(async request => {
   if (recipientsError) return reply(200, { count, email: "failed" });
 
   const recipients = (data ?? []) as Recipient[];
-  const period = p_month === null ? String(p_year) : p_month + "/" + p_year;
-  const bucket = Math.floor(Date.now() / (30 * 60 * 1000));
   const transport = gmailUser && gmailPassword ? nodemailer.createTransport({
     host: "smtp.gmail.com",
     port: 465,
@@ -69,54 +68,44 @@ Deno.serve(async request => {
     disableFileAccess: true,
     disableUrlAccess: true,
   }) : null;
-  const results = await Promise.all(recipients.map(async recipient => {
-    const key = ["ot", p_project.toLowerCase(), p_group, p_year, p_month ?? "year", recipient.recipient_id, bucket].join("-");
-    const subject = "Nhắc duyệt OT · " + recipient.project_code + " · " + period;
-    const text = "Nhóm " + recipient.group_name + " có bảng OT đang chờ bạn duyệt cho kỳ " + period + ".\n\n" +
-      "Mở ứng dụng, vào Duyệt bảng chấm OT và chọn dự án " + recipient.project_code + " cùng kỳ tương ứng.\n" +
-      origin + "/OT-Management-System/kiem-tra-tai-khoan.html#nhap-ot";
-
-    if (transport) {
-      const claim = await server.rpc("ot_claim_approval_email", { p_key: key });
-      if (claim.error) return "failed";
-      if (!claim.data) return "skipped";
-      try {
+  const results = await Promise.all(recipients.map(recipient => deliver(origin, scope, recipient, {
+    async reserve(args) {
+      const result = await server.rpc("ot_reserve_delivery", args);
+      if (result.error) throw result.error;
+      return result.data;
+    },
+    async finish(p_attempt, p_outcome) {
+      const result = await server.rpc("ot_finish_delivery", {
+        p_attempt, p_outcome: transport && p_outcome === "sent" ? "gmail_sent" : p_outcome,
+      });
+      if (result.error) throw result.error;
+    },
+    async send({ to, subject, text, key }) {
+      if (transport) {
         const info = await transport.sendMail({
-          from: { name: "OT Management System", address: gmailUser! }, to: recipient.email, subject, text,
+          from: { name: "OT Management System", address: gmailUser! }, to, subject, text,
         });
         return info.accepted.length ? "sent" : "failed";
-      } catch (error) {
-        const smtpError = error as { code?: string; responseCode?: number };
-        // A negative SMTP response or an authentication failure means Gmail did not accept the message.
-        if (smtpError.code === "EAUTH" || (smtpError.responseCode ?? 0) >= 400) {
-          await server.rpc("ot_claim_approval_email", { p_key: key, p_release: true });
-        }
-        return smtpError.code === "EAUTH" ? "auth_failed" : "failed";
       }
-    }
-
-    try {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         signal: AbortSignal.timeout(8000),
-        headers: {
-          Authorization: "Bearer " + apiKey,
-          "Content-Type": "application/json",
-          "Idempotency-Key": key,
-        },
-        body: JSON.stringify({ from, to: [recipient.email], subject, text }),
+        headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify({ from, to: [to], subject, text }),
       });
       await response.body?.cancel();
-      return response.ok ? "sent" : "failed";
-    } catch {
-      return "failed";
-    }
-  }));
+      return response.ok ? "sent" : response.status >= 500 ? "unknown" : "failed";
+    },
+  })));
   return reply(200, {
     count,
-    email: results.includes("auth_failed") ? "gmail_auth_failed" : "attempted",
-    sent: results.filter(result => result === "sent").length,
-    skipped: results.filter(result => result === "skipped").length,
+    provider: transport ? "gmail" : "resend",
+    email: results.some(r => r.authFailed) ? "gmail_auth_failed" : "attempted",
+    sent: results.filter(r => r.outcome === "sent").length,
+    skipped: results.reduce((sum, r) => sum + r.skipped, 0),
+    failed: results.filter(r => r.outcome === "failed").length,
+    unknown: results.filter(r => r.outcome === "unknown").length,
+    recordFailed: results.some(r => r.recorded === false),
     recipients: recipients.length,
   });
 });

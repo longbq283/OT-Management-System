@@ -25,7 +25,7 @@ from public.ot_projects;
 insert into public.ot_entries(project_id,user_id,year,month,employee_code,full_name,unit,nt_minutes,nn_minutes,
   unclassified_minutes,source,days,period_data_revision,created_by)
 select p.id,u.id,2026,11,u.employee_code,u.full_name,'Unit',case when p.code='A' then 60 else 120 end,
-  0,0,'daily',jsonb_build_array(jsonb_build_object('date','2026-11-02','type','NT',
+  0,0,'daily',jsonb_build_array(jsonb_build_object('date',case when p.code='A' then '2026-11-02' else '2026-11-03' end,'type','NT',
   'minutes',case when p.code='A' then 60 else 120 end)),1,u.id
 from public.ot_projects p cross join public.ot_profiles u where u.employee_code='00000003';
 insert into public.ot_approval_groups(id,project_id,name,enabled,reviewer_id,backup_id) overriding system value values
@@ -97,6 +97,45 @@ select pg_temp.check_ok(ot_list_approval_requests(current_setting('ot.test_a')::
 select pg_temp.check_ok(ot_list_approval_requests(current_setting('ot.test_b')::uuid,2026,11)='[]');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000005',true);
 select pg_temp.check_ok(ot_list_approval_requests(current_setting('ot.test_a')::uuid,2026,11)->0->>'reminded_at' is not null);
+
+select pg_temp.check_ok(jsonb_array_length(ot_review_periods(current_setting('ot.test_a')::uuid,1,2026))=2);
+select pg_temp.expect_denied($q$select ot_reserve_delivery(current_setting('ot.test_a')::uuid,1,2026,11,auth.uid())$q$);
+select pg_temp.expect_denied($q$select ot_finish_delivery(auth.uid(),'failed')$q$);
+set local role service_role;
+do $$
+declare
+  project uuid:=current_setting('ot.test_a')::uuid;
+  lead uuid:='00000000-0000-0000-0000-000000000004';
+  deputy uuid:='00000000-0000-0000-0000-000000000005';
+  batch jsonb;
+  retry jsonb;
+begin
+  batch:=ot_reserve_delivery(project,1,2026,12,lead);
+  perform pg_temp.check_ok(batch @> '{"months":[12],"claimed":1,"skipped":0,"request":"12"}');
+  perform ot_finish_delivery((batch->>'attempt')::uuid,'gmail_sent');
+  batch:=ot_reserve_delivery(project,1,2026,null,lead);
+  perform pg_temp.check_ok(batch @> '{"months":[11],"claimed":1,"skipped":1}');
+  perform ot_finish_delivery((batch->>'attempt')::uuid,'unknown');
+  perform pg_temp.check_ok(ot_reserve_delivery(project,1,2026,null,lead) @> '{"claimed":0,"skipped":2}');
+  batch:=ot_reserve_delivery(project,1,2026,null,deputy);
+  perform pg_temp.check_ok(batch @> '{"claimed":2,"skipped":0}');
+  perform ot_finish_delivery((batch->>'attempt')::uuid,'failed');
+  retry:=ot_reserve_delivery(project,1,2026,11,deputy);
+  perform pg_temp.check_ok(retry @> '{"claimed":1,"skipped":0}');
+  perform ot_finish_delivery((batch->>'attempt')::uuid,'failed');
+  perform pg_temp.check_ok(ot_reserve_delivery(project,1,2026,11,deputy) @> '{"skipped":1}');
+end;
+$$;
+reset role;
+update ot_private.approval_delivery set held_until=now()-interval '1 second' where request_id=12;
+set local role service_role;
+select pg_temp.check_ok(ot_reserve_delivery(current_setting('ot.test_a')::uuid,1,2026,12,
+  '00000000-0000-0000-0000-000000000004') @> '{"claimed":1}');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',true);
+select pg_temp.check_ok(ot_review_periods(current_setting('ot.test_a')::uuid,1,2026)='[]');
+select pg_temp.check_ok(ot_report_approval_groups(array[current_setting('ot.test_a')::uuid],2026,11,true)
+  @> '[{"delivery":["skipped"]}]');
 
 reset role;
 select pg_temp.check_ok((select count(*)=1 and min(request_id)=11 from public.ot_approval_reminders));

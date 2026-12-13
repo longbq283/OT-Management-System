@@ -1,4 +1,4 @@
-import { dateOf, dayTypes, defaultDays, defaultLimit, durationValue, monthLegend, monthOptions, renderMonthGrid, weekdays } from './month-grid.js?v=7';
+import { dateOf, dayTypes, defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid, weekdays } from './month-grid.js?v=7';
 import { esc, option, projectOptions } from './ui.mjs';
 
 export function renderCalendar(state) {
@@ -29,7 +29,7 @@ export function renderCalendarPeriod(state, findPeriod, findCalendar, findLimits
       ${monthLegend()}
       <p class="account-muted">${!active ? 'Dự án đã ngừng hoạt động.' : period?.is_open ? 'Khóa kỳ trước khi sửa lịch.'
         : saved ? 'Chọn loại ngày cần đổi rồi lưu lịch.' : 'Lịch gợi ý đặt thứ Bảy và Chủ nhật là ngày nghỉ. Chọn ngày lễ của đơn vị trước khi lưu.'}</p>
-      <p class="account-muted">${state.limitsEnabled ? 'Mặc định 2 giờ ngày thường và 4 giờ ngày nghỉ hoặc ngày lễ. Nhập 0 để ngày đó không được nhập OT.'
+      <p class="account-muted">${state.limitsEnabled ? 'Giới hạn dự án không vượt được trần chung của hệ thống. Mặc định 2 giờ ngày thường và 4 giờ ngày nghỉ hoặc ngày lễ. Nhập 0 để ngày đó không được nhập OT.'
         : 'Cần áp dụng migration giới hạn OT trong Supabase để chỉnh giới hạn theo ngày.'}</p>
       ${renderMonthGrid(year, month, days, {
         label: 'Loại ngày tháng ' + month + '/' + year,
@@ -62,4 +62,50 @@ export function renderCalendarPeriod(state, findPeriod, findCalendar, findLimits
         }).join('')}
       </div>
     </details>`;
+}
+
+export function bindCommonCaps(content, state, { action, api, alive, notice }) {
+  if (state.role !== 'system') return;
+  const { calendarYear: year, calendarMonth: month } = state;
+  const section = document.createElement('details');
+  section.innerHTML = `<summary>Trần OT chung của tất cả dự án · Tháng ${month}/${year}</summary>
+    <p>Hạn mức mỗi cán bộ trong ngày áp dụng cho toàn hệ thống. Dự án có thể đặt mức thấp hơn.
+    Đổi trần không sửa giờ đã lưu. Phiếu chờ sẽ được kiểm tra lại khi duyệt.</p>
+    <div class="caps-content"></div>`;
+  content.querySelector('#calendar-days').after(section);
+  const mount = section.querySelector('.caps-content');
+  const scope = { p_year:year, p_month:month };
+  section.ontoggle = async () => {
+    if (!section.open || mount.children.length) return;
+    mount.textContent = 'Đang tải trần chung…';
+    try {
+      const caps = await api.rpc('ot_month_caps', scope);
+      if (!alive() || !mount.isConnected) return;
+      mount.innerHTML = `<form>
+        ${renderMonthGrid(year,month,defaultDays(year,month),{label:'Trần hệ thống theo ngày',
+          rows:[{label:'Trần chung (giờ)',cell:(_,d)=>`<input inputmode="decimal" name="cap" required
+            aria-label="Trần chung ngày ${d}" value="${durationValue(caps[d-1])}">`}]})}
+        <label><input type="checkbox" required> Tôi xác nhận áp dụng trần này cho mọi dự án.</label>
+        <button class="primary">Lưu trần chung</button></form>`;
+      const form = mount.querySelector('form');
+      form.oninput = event => { if (event.target.name === 'cap') form.querySelector('[type=checkbox]').checked = false; };
+      form.onsubmit = event => {
+        event.preventDefault();
+        const values = new FormData(form).getAll('cap').map(durationMinutes);
+        if (values.includes(null)) return notice('Kiểm tra trần ngày ' + (values.indexOf(null)+1) + '. Nhập từ 0 đến 24 giờ.',true);
+        action(async () => {
+          form.inert = true;
+          try {
+            await api.rpc('ot_set_month_caps',{...scope,p_expected:caps,p_minutes:values});
+            if (!alive()) return;
+            mount.replaceChildren();
+            section.open = false;
+            notice('Đã lưu trần OT chung cho tháng ' + month + '/' + year + '.');
+          } finally { form.inert = false; }
+        });
+      };
+    } catch (error) {
+      if (alive()) mount.textContent = error.message + ' Đóng và mở lại mục này để thử lại.';
+    }
+  };
 }

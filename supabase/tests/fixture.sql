@@ -47,7 +47,7 @@ create policy fixture_members_read on ot_project_members for select to authentic
 create policy fixture_periods_read on ot_periods for select to authenticated using (true);
 grant select on ot_profiles, ot_projects, ot_project_members, ot_periods to authenticated;
 
-create function ot_require_bidv_email(jsonb) returns jsonb language sql as $$ select '{}'::jsonb $$;
+create function ot_require_bidv_email(jsonb) returns jsonb language sql set search_path='' as $$ select '{}'::jsonb $$;
 create function ot_handle_auth_user() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.ot_profiles(id,email,full_name,requested_employee_code)

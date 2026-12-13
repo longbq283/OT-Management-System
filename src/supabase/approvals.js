@@ -117,6 +117,18 @@ export function mountApprovalGroups(target, state, { api,action,alive,notice }) 
   return load;
 }
 
+export function reviewRoute(hash) {
+  if (!hash.startsWith('#duyet-ot?')) return null;
+  const params = new URLSearchParams(hash.slice('#duyet-ot?'.length));
+  const project = params.get('project');
+  const group = params.get('group');
+  const year = Number(params.get('year'));
+  const months = [...new Set((params.get('months') ?? '').split(',').map(Number))];
+  if (!project || !/^[1-9]\d{0,18}$/.test(group) || !Number.isInteger(year) || year < 2000 || year > 2100 ||
+    months.some(m => !Number.isInteger(m) || m < 1 || m > 12)) return null;
+  return { project, group, year, months, request:params.get('request') };
+}
+
 export function mountApproval(target, state, { api,action,alive,notice,refresh }) {
   if (!target) return;
   const projects = state.projects.filter(project => state.approvalAccess.review_projects.includes(project.id));
@@ -127,11 +139,44 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
   let selectedId = state.approvalSelectedRequest;
   let all = [];
   const checked = new Set();
+  let link = state.reviewLink;
+  let choose = link?.months.length > 1;
   async function load() {
     if (!project) return;
+    target.innerHTML = '<p role="status">Đang tải bảng duyệt…</p>';
+    if (choose) {
+      const rows = await api.rpc('ot_review_periods',{ p_project:project, p_group:link.group, p_year:year });
+      if (!alive() || !target.isConnected) return;
+      const periods = rows.filter(row => link.months.includes(row.month)).sort((a,b) => Number(!a.pending)-Number(!b.pending));
+      target.innerHTML = `<h2>Duyệt bảng chấm OT</h2><h3>${esc(projects.find(p=>p.id===project).name)} · Năm ${year}</h3>
+        <p>Chọn kỳ trong lời nhắc để xem trạng thái mới nhất.</p>
+        <div class="account-actions">${periods.map(row => `<button data-review-period="${row.month}">
+          Tháng ${row.month}/${year} · Chờ duyệt (${row.pending}) · Đã duyệt (${row.approved}) · Trả lại (${row.returned})</button>`).join('')}</div>
+        ${periods.length ? '' : '<p role="status">Phiếu đã thay thế hoặc bạn không còn quyền xem.</p>'}
+        <button id="review-all">Xem các nhóm của tôi</button>`;
+      for (const button of target.querySelectorAll('[data-review-period]')) button.onclick = () => action(async () => {
+        month = Number(button.dataset.reviewPeriod);
+        choose = false;
+        checked.clear();
+        await load();
+      });
+      target.querySelector('#review-all').onclick = () => action(async () => {
+        choose = false;
+        link = state.reviewLink = null;
+        await load();
+      });
+      return;
+    }
     const requests = await api.rpc('ot_list_approval_requests',{p_project:project,p_year:year,p_month:month});
     if (!alive() || !target.isConnected) return;
-    all = requests;
+    all = link ? requests.filter(item => item.group_id === link.group) : requests;
+    if (link) {
+      const item = link.request ? all.find(row => String(row.id) === link.request)
+        : all.find(row => row.state === 'pending') ?? all.at(-1);
+      if (!item && link.request) all = [];
+      status = item?.state ?? 'pending';
+      selectedId = item?.id;
+    }
     paint();
   }
   function confirm(items) {
@@ -165,14 +210,15 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
       </div>
       <div class="account-actions">${Object.entries(statusLabels).map(([key,label]) => `<button type="button"
         aria-current="${status === key}" data-review-state="${key}">${label} (${all.filter(item => item.state === key).length})</button>`).join('')}</div>
-      ${visible.length ? `<div class="table-wrap"><table><thead><tr>
-        ${pending.length ? '<th scope="col"><input type="checkbox" id="approval-select-all" aria-label="Chọn tất cả phiếu chờ"></th>' : ''}
+      ${pending.length ? '<label><input type="checkbox" id="approval-select-all"> Chọn tất cả phiếu chờ</label>' : ''}
+      ${visible.length ? `<div class="table-wrap group-list"><table><thead><tr>
+        ${pending.length ? '<th scope="col">Chọn</th>' : ''}
         <th scope="col">Cán bộ</th><th scope="col">Mã cán bộ</th><th scope="col">Nhóm</th><th scope="col">Tổng OT (giờ)</th>
         ${pending.length ? '<th scope="col">Nhắc duyệt</th>' : ''}<th scope="col">Bảng chấm</th>
       </tr></thead><tbody>${visible.map(item => `<tr>
         ${pending.length ? `<td><input type="checkbox" data-review-check="${item.id}" aria-label="Chọn phiếu của ${esc(item.row.full_name)}" ${checked.has(item.id) ? 'checked' : ''}></td>` : ''}
-        <td>${esc(item.row.full_name)}</td><td>${esc(item.row.employee_code)}</td><td>${esc(item.group)}</td><td>${hours(sum(item.row))}</td>
-        ${pending.length ? `<td>${item.reminded_at ? `<strong>Đã nhắc</strong> · ${esc(reminderDate.format(new Date(item.reminded_at)))}` : '—'}</td>` : ''}
+        <td data-label="Cán bộ">${esc(item.row.full_name)}</td><td data-label="Mã">${esc(item.row.employee_code)}</td><td data-label="Nhóm">${esc(item.group)}</td><td data-label="Tổng giờ">${hours(sum(item.row))}</td>
+        ${pending.length ? `<td data-label="Nhắc duyệt">${item.reminded_at ? `<strong>Đã nhắc</strong> · ${esc(reminderDate.format(new Date(item.reminded_at)))}` : '—'}</td>` : ''}
         <td><button type="button" data-open-request="${item.id}" aria-label="Xem bảng chấm của ${esc(item.row.full_name)}" aria-current="${current?.id === item.id}">Xem bảng chấm</button></td>
       </tr>`).join('')}</tbody></table></div>` : '<p class="account-muted">Không có phiếu ở trạng thái này.</p>'}
       ${pending.length ? '<div class="account-actions approval-review-actions"><span id="approval-selection" aria-live="polite"></span>' +
@@ -182,9 +228,28 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
       <dialog id="approval-confirm-approval" aria-label="Xác nhận duyệt"><h2>Xác nhận duyệt bảng chấm OT</h2><p></p>
         <form method="dialog" class="account-actions"><button value="cancel">Quay lại</button><button class="primary" value="approve">Xác nhận duyệt</button></form>
       </dialog>`;
+    if (link) {
+      const banner = document.createElement('div');
+      banner.className = 'report-status';
+      banner.innerHTML = (all.length ? 'Lời nhắc · ' + esc(all[0].group) + ' · ' + statusLabels[status]
+        : 'Phiếu đã thay thế hoặc bạn không còn quyền xem.') +
+        (link.months.length > 1 ? ' <button id="review-back">Chọn kỳ khác</button>' : '') +
+        ' <button id="review-all">Xem các nhóm của tôi</button>';
+      target.querySelector('h2').after(banner);
+      banner.querySelector('#review-all').onclick = () => action(async () => {
+        link = state.reviewLink = null;
+        checked.clear();
+        await load();
+      });
+      if (link.months.length > 1) banner.querySelector('#review-back').onclick = () => action(async () => {
+        choose = true;
+        await load();
+      });
+    }
     const changeScope = () => action(async () => {
       const yearInput = target.querySelector('#approval-review-year');
       if (!yearInput.reportValidity()) return;
+      link = state.reviewLink = null;
       project = target.querySelector('#approval-review-project').value;
       year = Number(yearInput.value);
       month = Number(target.querySelector('#approval-review-month').value);

@@ -3,10 +3,7 @@ import { createOTWorkbook, loadSheetJS } from '../reports/excel-export.mjs';
 import { createAttendanceFile } from '../reports/attendance.mjs';
 import { download, esc, hours, option, projectOptions, table } from './ui.mjs';
 
-export function renderReport(state, report, groups) {
-  if (!report) return '<section class="account-card"><h2>Báo cáo và tra cứu OT</h2><p role="status">Đang tải báo cáo OT…</p></section>';
-  const project = id => state.projects.find(item => item.id === id)?.code || id;
-  const annual = state.reportMode === 'yearly';
+export function renderReport(state) {
   return `<section class="account-card">
     <h2>Báo cáo và tra cứu OT</h2>
     <form id="report-form">
@@ -17,17 +14,27 @@ export function renderReport(state, report, groups) {
         <label>Loại báo cáo<select name="mode">${option('monthly', 'Báo cáo tháng', state.reportMode)}${option('yearly', 'Báo cáo năm', state.reportMode)}</select></label>
         <label>Tìm mã, họ tên hoặc đơn vị<input type="search" name="query" value="${esc(state.query)}"></label>
       </div>
+      <div class="report-status"><strong id="report-status" role="status"></strong>
+        <button type="button" id="report-retry" hidden>Tải lại</button></div>
       <div class="account-actions">
-        <button class="primary">Áp dụng bộ lọc</button>
-        <button type="button" id="report-xlsx">Xuất Excel</button>
-        <button type="button" id="report-csv">Xuất CSV</button>
+        <button type="button" id="report-xlsx" disabled>Xuất Excel</button>
+        <button type="button" id="report-csv" disabled>Xuất CSV</button>
         ${state.role !== 'member' ? `<button type="button" id="report-attendance" aria-describedby="report-attendance-scope"
-          ${state.project === 'all' ? 'disabled' : ''}>Xuất bảng trình ký</button>` : ''}
+          disabled>Xuất bảng trình ký</button>` : ''}
       </div>
       ${state.role !== 'member' ? '<p class="account-muted" id="report-attendance-scope" aria-live="polite"></p>' : ''}
     </form>
-    ${state.role !== 'member' ? `<section aria-labelledby="report-groups-title">
+    <div id="report-results"></div>
+  </section>`;
+}
+
+export function reportResults(state, report, groups) {
+  const project = id => state.projects.find(item => item.id === id)?.code || id;
+  const annual = state.reportMode === 'yearly';
+  const matches = new Set(report.rows.map(row => row.employeeId));
+  return `${state.role !== 'member' ? `<section aria-labelledby="report-groups-title">
       <h3 id="report-groups-title">Nhóm duyệt OT · ${annual ? 'Năm ' + state.year : 'Tháng ' + state.month + '/' + state.year}</h3>
+      ${state.query ? '<p class="account-muted">Tìm kiếm lọc danh sách cán bộ và tệp xuất. Số bảng chờ và lời nhắc áp dụng cho cả nhóm trong kỳ.</p>' : ''}
       ${groups === null ? '<p>Cần áp dụng migration nhắc duyệt trong Supabase để xem nhóm và kiểm tra bảng chờ duyệt.</p>'
         : renderReportGroups(state.projects, groups)}
     </section>
@@ -62,29 +69,35 @@ export function renderReport(state, report, groups) {
       report.selected.map(row => [row.employeeId, project(row.projectId), row.month + '/' + row.year, hours(row.totalMinutes),
         row.days.map(day => day.date + ' · ' + day.type + ' · ' + hours(day.minutes) + 'h').join('; ') || 'Dữ liệu tổng hợp']))}</details>
     <details><summary>Lịch sử phiên bản</summary>${table(['Mã cán bộ', 'Dự án', 'Kỳ', 'Phiên bản', 'OT (giờ)', 'Trạng thái'],
-      state.entries.filter(row => row.year === state.year && (annual || row.month === state.month)
+      state.entries.filter(row => matches.has(row.employeeId) && row.year === state.year && (annual || row.month === state.month)
         && (state.project === 'all' || row.projectId === state.project)).map(row => [
         row.employeeId, project(row.projectId), row.month + '/' + row.year, row.importId,
         hours(row.totalMinutes), row.status === 'active' ? 'Hiện hành' : 'Đã thay thế'
       ]))}</details>
-  </section>`;
+  `;
 }
+
+const outcomes = { gmail_sent:'Gmail đã chấp nhận', sent:'Email đã được chấp nhận', failed:'Gửi thất bại', skipped:'Bỏ qua do trùng',
+  unknown:'Chưa rõ kết quả gửi', sending:'Đang gửi email…' };
 
 export function renderReportGroups(projects, groups) {
   if (!groups.length) return '<p class="account-muted">Chưa cấu hình nhóm duyệt trong phạm vi này.</p>';
   const pending = groups.reduce((total, group) => total + group.pending, 0);
   return `<p>${pending ? `<strong>${pending} bảng OT đang chờ duyệt.</strong>` : 'Không có bảng OT chờ duyệt.'}</p>
-    <div class="table-wrap"><table><thead><tr>
+    <div class="table-wrap group-list"><table><thead><tr>
       <th scope="col">Dự án</th><th scope="col">Nhóm</th><th scope="col">Người duyệt chính</th>
       <th scope="col">Người duyệt thay</th><th scope="col">Chờ duyệt</th><th scope="col">Nhắc duyệt</th>
     </tr></thead><tbody>${groups.map(group => `<tr>
-      <td>${esc(projects.find(project => project.id === group.project_id)?.code)}</td>
-      <td>${esc(group.name)}</td><td>${esc(group.reviewer || '—')}</td><td>${esc(group.backup || '—')}</td>
-      <td>${group.pending}</td>
+      <td data-label="Dự án">${esc(projects.find(project => project.id === group.project_id)?.code)}</td>
+      <td data-label="Nhóm">${esc(group.name)}</td><td data-label="Duyệt chính">${esc(group.reviewer || '—')}</td><td data-label="Duyệt thay">${esc(group.backup || '—')}</td>
+      <td data-label="Chờ duyệt">${group.pending}</td>
       <td>${group.pending ? `<button type="button" data-remind-group="${esc(group.id)}"
         aria-label="Nhắc duyệt nhóm ${esc(group.name)}">Nhắc duyệt</button>
         <button type="button" data-view-pending="${esc(group.id)}"
-          aria-label="Xem bảng chờ duyệt nhóm ${esc(group.name)}">Xem bảng OT</button>` : '—'}</td>
+          aria-label="Xem bảng chờ duyệt nhóm ${esc(group.name)}">Xem bảng OT</button>` : '—'}
+        <output class="delivery" data-delivery="${esc(group.id)}" aria-live="polite">${group.reminded_at
+          ? 'Nhắc gần nhất · ' + esc(new Date(group.reminded_at).toLocaleString('vi-VN')) + ' · ' +
+            (group.delivery ?? []).map(key => outcomes[key]).filter(Boolean).join(' · ') : ''}</output></td>
     </tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -98,7 +111,7 @@ export function getReport(state) {
 export async function exportXlsx(state, alive) {
   const XLSX = await loadSheetJS();
   if (!alive()) return;
-  const employees = [...new Map(state.entries.map(row => [row.employeeId, row])).values()];
+  const employees = getReport(state).rows;
   const book = createOTWorkbook({
     employees, records: state.entries, projects: state.projects, year: state.year, month: state.month,
     report: state.reportMode, projectId: state.project, query: state.query

@@ -56,6 +56,7 @@ const {chromium}=require('playwright');
   await page.locator('dialog[open]').waitFor({state:'hidden'});
   await page.reload();
   const unitFilter=page.getByLabel('Lọc đơn vị',{exact:true});
+  await unitFilter.waitFor();
   assert.ok((await unitFilter.locator('option').allTextContents()).includes('Ban mới kiểm thử'));
   await page.goto(`${base}/#/projects`);await page.getByRole('button',{name:'Thêm dự án'}).click();await page.locator('#project-code').fill('UI');await page.locator('#project-name').fill('Dự án giả lập UI');await page.getByRole('button',{name:'Lưu dự án',exact:true}).click();await page.locator('dialog[open]').waitFor({state:'hidden'});await page.reload();await page.locator('#workspace-mode').selectOption('imported');await page.getByRole('heading',{name:'Dự án giả lập UI',exact:true}).waitFor();
   await page.goto(`${base}/#/history`);await page.getByRole('heading',{name:'Nhật ký thao tác (AuditLogs)'}).waitFor();await page.goto(`${base}/#/alerts`);await page.locator('[data-filter="month"]').selectOption('11');await page.locator('[data-action="alert-tab"][data-tab="days"]').click();assert.match(await page.locator('main').innerText(),/000999/);await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

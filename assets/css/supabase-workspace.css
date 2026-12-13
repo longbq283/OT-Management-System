@@ -236,3 +236,43 @@ fieldset.project-account-picker { min-inline-size:0; margin:.5rem 0 .75rem; over
 @media (max-width: 40rem) { .approval-group-layout { grid-template-columns:1fr; } }
 
 .account-header-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.45rem; }
+
+/* Keep the selected period, quota and recovery actions readable on narrow screens. */
+.report-status, .ot-alert, #draft-status:not(:empty) {
+  background:#edf6f1; color:#164833; border-left:4px solid #26795e;
+  padding:.7rem .85rem; border-radius:.5rem; margin:.65rem 0; overflow-wrap:anywhere;
+}
+.ot-alert, .report-status:has(#report-retry:not([hidden])) {
+  background:#fff5df; color:#62420b; border-color:#c68921;
+}
+.report-status button { margin:.35rem 0 0 .4rem; }
+.delivery:not(:empty) { display:block; margin-top:.45rem; max-width:25rem; line-height:1.45; white-space:normal; }
+.account-main dialog { max-height:90dvh; box-sizing:border-box; overflow:auto; overflow-wrap:anywhere; }
+.account-main dialog.ot-overlap, #approval-return-dialog {
+  width:min(36rem,calc(100% - 1.5rem)); padding:1rem; border:1px solid var(--ot-line);
+  border-radius:.9rem; color:var(--ot-ink);
+}
+.account-main dialog::backdrop { background:#132c225f; }
+#manual-ot[inert] { opacity:.65; }
+#quota-summary { max-height:14rem; overflow:auto; }
+#quota-summary:empty { display:none; }
+#manual-sheet .month-scroll { scroll-padding-inline-start:7rem; }
+#report-results h3, #report-results > p { margin-top:1rem; }
+@media (max-width:40rem) {
+  #report-form .account-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.35rem .65rem; }
+  #report-form label:has(select), #report-form label:has(input[type=search]) { grid-column:1/-1; }
+  #report-form label { margin-bottom:.35rem; }
+  #report-form .account-actions button, .ot-alert button, dialog .account-actions button { flex:1 1 auto; min-height:44px; }
+  #report-attendance { flex-basis:100% !important; }
+  .account-main .month-sheet input { min-height:44px; font-size:1rem; }
+  .account-main .month-sheet td { min-width:3.6rem; }
+  .account-main .group-list table, .group-list tbody, .group-list tr, .account-main .group-list td {
+    display:block; min-width:0; width:100%; white-space:normal; overflow-wrap:anywhere;
+  }
+  .group-list thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+  .account-main .group-list td { border:0; padding:.25rem .65rem; }
+  .group-list td::before { content:attr(data-label); display:inline-block; font-weight:650; margin-right:.6rem; }
+  .group-list tr { border-bottom:1px solid var(--ot-line); padding:.5rem 0; }
+  .account-main .group-list button { margin-top:.25rem; min-height:44px; }
+  .account-main #report-pending-detail, .account-main #report-export-confirm { padding:.85rem; }
+}

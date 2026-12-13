@@ -352,7 +352,7 @@ async function run() {
     }
     browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE ||
       (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined), headless: true });
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const context = await browser.newContext({ viewport: { width: Number(process.env.OT_VIEWPORT || 390), height: 844 } });
     await context.route(origin + '/**', routeRequest);
     const page = await context.newPage();
     const errors = [];
@@ -581,6 +581,7 @@ async function run() {
     assert.match(await periodNotice.innerText(), /Kỳ OT tháng 10\/2026 hiện đang khóa/);
     await page.locator('#manual-scope [name=month]').selectOption('11');
     assert.equal(await periodNotice.innerText(), '');
+    await page.locator('#restore-draft').click();
     assert.equal(await dayOne.inputValue(), '1,5');
     assert.equal(await unit.inputValue(), 'Ban cũ giả lập');
     assert.equal(await page.locator('#manual-ot tr').nth(1).locator('td').nth(1).innerText(), 'L');
@@ -637,9 +638,9 @@ async function run() {
     await dayOne.fill('12');
     await dayTwo.fill('13');
     await sleepUntilMessage(page, 'vượt hạn mức tháng 10 giờ');
-    await confirm.check();
     const startSave = calls.length;
     await saveButton.click();
+    await page.getByRole('button',{name:'Xác nhận chấm tiếp'}).click();
     await sleepUntilMessage(page, 'Đã lưu OT cho 1 cán bộ.');
     assert.deepEqual(calls.slice(startSave).map(call => call.endpoint), ['/rest/v1/rpc/ot_save_my_entry']);
     const startReport = calls.length;
@@ -648,7 +649,7 @@ async function run() {
     await page.locator(report + ' [name=year]').fill('2026');
     await page.locator(report + ' [name=month]').fill('11');
     await page.locator(report + ' [name=project]').selectOption('pr-a');
-    await page.locator(report + ' button.primary').click();
+
     await sleepUntilMessage(page, 'Tổng OT theo bộ lọc: 25 giờ');
     assert.ok(calls.slice(startReport).filter(call => call.endpoint.endsWith('/ot_entries'))
       .every(call => call.yearFilter === 'eq.2026' && call.userFilter === 'eq.' + account.id));
@@ -758,7 +759,6 @@ async function run() {
     assert.deepEqual(await page.locator('#report-form [name=project] option').evaluateAll(items =>
       items.map(item => item.value)), ['all', 'pr-a']);
     await fillPeriod(page, '#report-form', 'pr-a');
-    await page.locator('#report-form button.primary').click();
     await page.getByText('Không có bảng OT chờ duyệt.', { exact:true }).waitFor();
     const reportGroupsSection = page.locator('section[aria-labelledby=report-groups-title]');
     assert.match(await reportGroupsSection.innerText(), /Nhóm A\s+Trưởng nhóm A\s+Người duyệt thay A/);
@@ -778,7 +778,7 @@ async function run() {
     assert.equal(signingSheet.C13.v, 'Lập bảng');
 
     reportGroups[0].pending = 1;
-    await page.locator('#report-form button.primary').click();
+    await page.locator('[data-pane=report]').click();
     await reportGroupsSection.getByText('1 bảng OT đang chờ duyệt.').waitFor();
     await reportGroupsSection.getByRole('button', { name:'Xem bảng chờ duyệt nhóm Nhóm A' }).click();
     const pendingDetail = page.locator('#report-pending-detail');
@@ -805,7 +805,7 @@ async function run() {
       select.add(new Option('Outside scope', 'pr-b', true, true));
       select.dispatchEvent(new Event('change'));
     });
-    await page.locator('#report-attendance').click();
+    assert.equal(await page.locator('#report-attendance').isDisabled(), true);
     assert.equal(calls.length, firstOutsideRequest);
     assert.equal(await projectWarning.isVisible(), false);
 
@@ -813,7 +813,7 @@ async function run() {
     await operator.getByText('Để xuất bảng trình ký, chọn một dự án cụ thể trong ô Dự án.').waitFor();
     assert.equal(await operator.locator('#report-attendance').isDisabled(), true);
     await fillPeriod(operator, '#report-form', 'all');
-    await operator.locator('#report-form button.primary').click();
+
     const systemGroups = operator.locator('section[aria-labelledby=report-groups-title]');
     await systemGroups.getByText('3 bảng OT đang chờ duyệt.').waitFor();
     assert.match(await systemGroups.innerText(), /Nhóm B/);
@@ -823,11 +823,12 @@ async function run() {
     await systemWarning.getByText('2 bảng OT đang chờ duyệt.').waitFor();
     assert.doesNotMatch(await systemWarning.innerText(), /Nhóm A/);
     await systemWarning.getByRole('button', { name:'Nhắc duyệt nhóm Nhóm B' }).click();
-    await systemWarning.getByText('Dịch vụ email tiếp nhận 1/1 email.').waitFor();
+    await systemWarning.locator('#report-export-feedback').getByText('Dịch vụ email tiếp nhận 1/1 email.').waitFor();
     const [systemPendingFile] = await Promise.all([operator.waitForEvent('download'),
       systemWarning.getByRole('button', { name:'Tiếp tục xuất' }).click()]);
     assert.equal(systemPendingFile.suggestedFilename(), 'Cham-cong-OT-B-2026-11.xlsx');
     const systemBook = XLSX.read(readFileSync(await systemPendingFile.path()), { type:'buffer', cellNF:true, cellStyles:true });
+    if (process.env.OT_SIGNING_CHECK) await systemPendingFile.saveAs(process.env.OT_SIGNING_CHECK);
     const systemSheet = systemBook.Sheets['Chấm công OT'];
     assert.match(systemSheet.A1.v, /DỰ ÁN B /);
     assert.equal(systemSheet.A3.v, 'CHẤM LÀM THÊM GIỜ THÁNG 11/2026');
@@ -845,7 +846,7 @@ async function run() {
     assert.equal(await systemWarning.isVisible(), false);
     await operator.locator('#report-form [name=project]').selectOption('all');
     await operator.locator('#report-form [name=mode]').selectOption('yearly');
-    await operator.locator('#report-form button.primary').click();
+
     await operator.getByRole('heading', { name:'Nhóm duyệt OT · Năm 2026' }).waitFor();
     await operator.locator('#report-csv').click();
     await systemWarning.getByText('1 bảng OT đang chờ duyệt.').waitFor();
@@ -1038,4 +1039,7 @@ async function run() {
   }
 }
 
-run().catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) run().catch(error => { console.error(error); process.exitCode = 1; });
+
+module.exports = { routeRequest, login, admin, account, projects, periods, calendars, entries, projectAdmins, memberships, calls,
+  approvalRows, reportGroups, enableApprovals() { managedFixture = reportGroupsEnabled = true; } };

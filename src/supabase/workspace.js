@@ -1,12 +1,13 @@
-import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail } from './approvals.js?v=3';
+import { draftStore } from './drafts.mjs';
+import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=4';
 import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=12';
 import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=10';
-import { renderCalendar, renderCalendarPeriod } from './calendar.js?v=7';
+import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=8';
 import { defaultLimit, durationMinutes, durationValue } from './month-grid.js?v=7';
 import { bindMigration } from './migration.js?v=8';
 import { fromDatabase, periodKey } from './records.mjs';
-import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, renderReportGroups } from './report.js?v=11';
-import { bindUpload, renderUpload } from './upload.js?v=13';
+import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, reportResults, renderReportGroups } from './report.js?v=12';
+import { bindUpload, renderUpload } from './upload.js?v=14';
 import { download, option } from './ui.mjs';
 
 const roleNames = { system: 'Quản trị hệ thống', project: 'Quản trị dự án', member: 'Thành viên' };
@@ -27,7 +28,15 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
   const uploads = new AbortController();
   let closed = false;
   let busy = false;
-  let requestedRole = roleRoutes.get(location.hash);
+  let route = reviewRoute(location.hash);
+  let requestedRole = route ? 'member' : roleRoutes.get(location.hash);
+  function followLink() {
+    route = reviewRoute(location.hash);
+    if (!route || !alive()) return;
+    requestedRole = 'member';
+    void action(refresh);
+  }
+  window.addEventListener('hashchange', followLink);
   const alive = () => !closed && api.userId === profile.id;
   const findPeriod = (project, year, month) => state.periodIndex.get(periodKey(project, year, month));
   const findCalendar = (project, year, month) => state.calendarIndex.get(periodKey(project, year, month))?.days;
@@ -76,7 +85,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     } finally {
       busy = false;
       buttons.forEach(button => {
-        button.disabled = button.id === 'report-attendance' && button.form?.elements.project.value === 'all';
+        button.disabled = button.dataset.locked === 'true';
       });
     }
   }
@@ -160,7 +169,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     const loadProjectMembers = state.role === 'project' ? bindProjectMembers(root, state, { action, api, alive, notice, expire }) : null;
     const approvalOptions = { api,action,alive,notice,refresh };
     const loads = { groups:mountApprovalGroups(root.querySelector('#approval-groups'),state,approvalOptions),
-      review:mountApproval(root.querySelector('#approval-requests'),state,approvalOptions), report: () => loadReport({}) };
+      review:mountApproval(root.querySelector('#approval-requests'),state,approvalOptions), report: () => scheduleReport() };
     const options = { action, api, alive, findPeriod, findCalendar, findLimits, refresh, notice,
       readEntries, readCalendars, uploadSignal: uploads.signal };
     if (upload) loads.entry = bindUpload(root, state, profile, options);
@@ -209,23 +218,37 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       });
       for (const button of container.querySelectorAll('[data-remind-group]')) {
         const group = groups.find(item => item.id === button.dataset.remindGroup);
+        const showResult = message => {
+          if (!button.isConnected) return;
+          for (const output of root.querySelectorAll('[data-delivery]')) {
+            if (output.dataset.delivery === group.id) output.textContent = message;
+          }
+        };
         button.onclick = () => action(async () => {
           try {
-            const { count, email, sent, recipients, skipped = 0 } = await api.remindApproval(sendScope(group));
-            if (!alive()) return;
+            showResult('Đang gửi nhắc duyệt…');
+            const { count, email, sent, recipients, provider, failed, unknown, recordFailed, skipped = 0 } = await api.remindApproval(sendScope(group));
+            if (!alive() || !button.isConnected) return;
             if (!count) {
+              showResult('Không còn bảng OT chờ duyệt.');
               feedback('Không còn bảng OT chờ duyệt trong nhóm này.');
               return;
             }
             const prefix = 'Đã gửi nhắc duyệt trong ứng dụng cho ' + count + ' bảng OT.';
-            const emailStatus = email === 'unconfigured' ? ' Chưa cấu hình dịch vụ gửi email.'
-              : email === 'failed' ? ' Không thể gửi email.'
-              : email === 'gmail_auth_failed' ? ' Gmail từ chối đăng nhập. Kiểm tra mật khẩu ứng dụng trong Supabase.'
-              : !recipients ? ' Không có người nhận đủ điều kiện gửi email.'
-              : ' Dịch vụ email tiếp nhận ' + sent + '/' + recipients + ' email.' +
-                (skipped ? ' Bỏ qua ' + skipped + ' lượt nhắc trùng trong cùng khoảng 30 phút.' : '');
-            feedback(prefix + emailStatus);
+            const delivery = [];
+            if (email === 'unconfigured') delivery.push('Chưa cấu hình dịch vụ gửi email.');
+            else if (email === 'failed') delivery.push('Gửi thất bại.');
+            else if (!recipients) delivery.push('Không có người nhận đủ điều kiện gửi email.');
+            if (sent) delivery.push((provider === 'gmail' ? 'Gmail đã chấp nhận ' : 'Dịch vụ email tiếp nhận ') + sent + '/' + recipients + ' email.');
+            if (skipped) delivery.push('Bỏ qua do trùng · ' + skipped + ' lượt trong 30 phút.');
+            if (failed || email === 'gmail_auth_failed') delivery.push('Gửi thất bại · ' + (failed || 1) + ' email.' +
+              (email === 'gmail_auth_failed' ? ' Gmail từ chối đăng nhập.' : ''));
+            if (unknown) delivery.push('Chưa rõ kết quả · ' + unknown + ' email. Chờ 30 phút trước khi gửi lại.');
+            if (recordFailed) delivery.push('Chưa ghi được kết quả gửi lên máy chủ.');
+            showResult('Nhắc gần nhất · ' + new Date().toLocaleString('vi-VN') + ' · ' + delivery.join(' '));
+            if (button.isConnected) feedback(prefix + ' ' + delivery.join(' '));
           } catch (error) {
+            showResult(error.message);
             if (alive() && error.status !== 401) feedback(error.message, true);
             else throw error;
           }
@@ -236,7 +259,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
         button.onclick = () => action(async () => {
           try {
             const rows = await api.rpc('ot_report_pending_requests', sendScope(group));
-            if (!alive()) return;
+            if (!alive() || !button.isConnected) return;
             const dialog = root.querySelector('#report-pending-detail');
             const picker = dialog.querySelector('#report-pending-picker');
             const select = picker.querySelector('select');
@@ -252,6 +275,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
             detail.textContent = rows.length ? '' : 'Không còn bảng OT chờ duyệt trong nhóm này.';
             if (rows.length) select.onchange();
             dialog.showModal();
+            dialog.addEventListener('close', () => button.focus(), { once:true });
           } catch (error) {
             if (alive() && error.status !== 401) feedback(error.message, true);
             else throw error;
@@ -260,9 +284,9 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       }
     }
 
-    async function confirmExport(scope, run) {
+    async function confirmExport(scope, run, current, trigger) {
       const groups = await readApprovalGroups(scope);
-      if (!alive()) return;
+      if (!current()) return;
       const pending = groups?.filter(group => group.pending > 0) ?? [];
       if (!pending.length) return run();
       const dialog = root.querySelector('#report-export-confirm');
@@ -280,71 +304,94 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       dialog.returnValue = '';
       dialog.showModal();
       dialog.addEventListener('close', () => {
-        if (dialog.returnValue === 'export') void action(run);
+        if (current() && dialog.returnValue === 'export') void action(run).finally(() => trigger?.focus());
+        else trigger?.focus();
       }, { once: true });
     }
 
-    function bindReport(groups, scope) {
-      const startExport = run => action(() => member ? run() : confirmExport(scope, run));
-      on('#report-xlsx', 'click', () => startExport(() => exportXlsx(state, alive)));
-      on('#report-csv', 'click', () => startExport(async () => exportCsv(getReport(state))));
-      const form = root.querySelector('#report-form');
-      if (!member) {
-        const button = form.querySelector('#report-attendance');
-        const hint = form.querySelector('#report-attendance-scope');
-        const updateAttendanceScope = () => {
-          button.disabled = form.elements.project.value === 'all';
-          hint.textContent = button.disabled
-            ? 'Để xuất bảng trình ký, chọn một dự án cụ thể trong ô Dự án.'
-            : 'Bảng trình ký gồm toàn bộ giờ OT đã lưu của dự án trong tháng và năm đã chọn.';
-        };
-        updateAttendanceScope();
-        form.elements.project.onchange = updateAttendanceScope;
-        bindApprovalActions(root.querySelector('#pane-report'), groups ?? [], scope, notice);
-        button.onclick = () => {
-          if (!form.reportValidity()) return;
-          const fields = new FormData(form);
-          const project = state.projects.find(item => item.id === fields.get('project'));
-          if (!project) return;
-          const year = Number(fields.get('year'));
-          const month = Number(fields.get('month'));
-          const query = { project_id: 'eq.' + project.id, year: 'eq.' + year, month: 'eq.' + month };
-          void action(() => confirmExport(approvalScope({ project: project.id, year, month }), async () => {
-            const [entries, { calendars }] = await Promise.all([
-              readEntries({ ...query, active: 'eq.true' }), readCalendars(query)
-            ]);
-            if (alive()) await exportAttendance({
-              project, year, month, calendar: calendars?.[0]?.days, entries: entries.map(fromDatabase)
-            }, alive);
-          }));
-        };
+    // Keep the controls mounted so typing, IME composition and focus survive a response.
+    const form = root.querySelector('#report-form');
+    const results = root.querySelector('#report-results');
+    const status = form.querySelector('#report-status');
+    const retry = form.querySelector('#report-retry');
+    const hint = form.querySelector('#report-attendance-scope');
+    let sequence = 0;
+    let timer;
+    function lockExports(loading, signing = false) {
+      for (const button of form.querySelectorAll('#report-xlsx,#report-csv,#report-attendance')) {
+        button.disabled = loading || (button.id === 'report-attendance' && !signing);
+        button.dataset.locked = String(button.disabled);
       }
-      form.onsubmit = filterReport;
     }
-    function filterReport(event) {
-      event.preventDefault();
-      const fields = Object.fromEntries(new FormData(event.currentTarget));
-      void action(() => loadReport({ year: Number(fields.year), month: Number(fields.month),
-        project: fields.project, reportMode: fields.mode, query: fields.query }));
+    function scheduleReport(delay = 0) {
+      const id = ++sequence;
+      clearTimeout(timer);
+      const fields = form.elements;
+      const annual = fields.mode.value === 'yearly';
+      fields.month.disabled = annual;
+      const project = state.projects.find(p => p.id === fields.project.value);
+      const filters = { project: fields.project.value, year: fields.year.valueAsNumber,
+        month: annual ? state.month : fields.month.valueAsNumber, reportMode: fields.mode.value, query: fields.query.value.trim() };
+      const current = () => alive() && form.isConnected && id === sequence && state.pane === 'report';
+      lockExports(true);
+      retry.hidden = true;
+      results.replaceChildren();
+      if (hint) hint.textContent = '';
+      if (!form.checkValidity() || (!project && filters.project !== 'all')) {
+        status.textContent = !project && filters.project !== 'all' ? 'Dự án ngoài phạm vi truy cập.'
+          : 'Nhập đủ năm từ 2000 đến 2100 và tháng từ 1 đến 12.';
+        return;
+      }
+      status.textContent = 'Đang tải báo cáo…';
+      timer = setTimeout(async () => {
+        if (!current()) return;
+        try {
+          const scope = approvalScope(filters);
+          const [raw, groups] = await Promise.all([
+            readEntries({ year: 'eq.' + filters.year,
+              ...(!annual && { or: '(active.eq.true,month.eq.' + filters.month + ')' }) }),
+            readApprovalGroups(scope)
+          ]);
+          if (!current()) return;
+          const snapshot = { ...state, ...filters, entries: raw.map(fromDatabase) };
+          const report = getReport(snapshot);
+          results.innerHTML = reportResults(snapshot, report, groups);
+          Object.assign(state, filters, { entries: snapshot.entries });
+          const period = annual ? 'Năm ' + filters.year : 'Tháng ' + filters.month + '/' + filters.year;
+          status.textContent = 'Phạm vi xuất · ' + (project ? project.code + ' · ' + project.name : 'Tất cả dự án')
+            + ' · ' + period + (filters.query ? ' · Tìm “' + filters.query + '”' : '');
+          const signing = project && !annual && !filters.query;
+          if (hint) hint.textContent = annual ? 'Để xuất bảng trình ký, chọn một dự án cụ thể và Báo cáo tháng.'
+            : !project ? 'Để xuất bảng trình ký, chọn một dự án cụ thể trong ô Dự án.'
+            : filters.query ? 'Xóa nội dung tìm kiếm để xuất bảng trình ký cho toàn bộ cán bộ trong kỳ.'
+            : 'Bảng trình ký gồm toàn bộ giờ OT đã lưu của dự án trong tháng đã chọn.';
+          const start = run => {
+            const trigger = document.activeElement;
+            if (current()) void action(() => member ? run() : confirmExport(scope, run, current, trigger));
+          };
+          form.querySelector('#report-xlsx').onclick = () => start(() => exportXlsx(snapshot, current));
+          form.querySelector('#report-csv').onclick = () => start(() => exportCsv(report));
+          if (!member) {
+            bindApprovalActions(results, groups ?? [], scope, notice);
+            form.querySelector('#report-attendance').onclick = () => signing && start(async () => {
+              const { year, month } = filters;
+              const { calendars } = await readCalendars({ project_id: 'eq.' + project.id, year: 'eq.' + year, month: 'eq.' + month });
+              if (current()) await exportAttendance({ project, year, month, calendar: calendars?.[0]?.days, entries: report.selected }, current);
+            });
+          }
+          lockExports(false, signing);
+        } catch (error) {
+          if (!current()) return;
+          if (error.status === 401) return expire(error);
+          status.textContent = 'Không tải được báo cáo. ' + error.message;
+          retry.hidden = false;
+        }
+      }, delay);
     }
-    async function loadReport(filters) {
-      const panel = root.querySelector('#pane-report');
-      if (!Object.keys(filters).length) panel.innerHTML = renderReport(state, null);
-      const nextState = { ...state, ...filters };
-      const { year, month, reportMode } = nextState;
-      const scope = approvalScope(nextState);
-      const [entries, groups] = await Promise.all([
-        readEntries({ year: 'eq.' + year,
-          ...(reportMode === 'monthly' && { or: '(active.eq.true,month.eq.' + month + ')' }) }),
-        readApprovalGroups(scope)
-      ]);
-      if (!alive()) return;
-      Object.assign(state, filters, { entries: entries.map(fromDatabase) });
-      const next = document.createElement('template');
-      next.innerHTML = renderReport(state, getReport(state), groups).trim();
-      panel.replaceChildren(next.content);
-      bindReport(groups, scope);
-    }
+    form.onsubmit = event => { event.preventDefault(); scheduleReport(); };
+    form.oninput = event => { if (event.target.tagName === 'INPUT') scheduleReport(event.target.name === 'query' ? 300 : 0); };
+    for (const select of form.querySelectorAll('select')) select.onchange = () => scheduleReport();
+    retry.onclick = () => scheduleReport();
     if (root.querySelector('#export-backup')) on('#export-backup', 'click', () => action(async () => {
       const [entries, { calendars }] = await Promise.all([readEntries(), readCalendars()]);
       if (!alive()) return;
@@ -395,9 +442,10 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
 
   function renderCalendarContent() {
     const content = root.querySelector('#calendar-content');
-    const showYear = Boolean(content.querySelector('details[open]'));
+    const showYear = Boolean(content.querySelector('details[open]:has(.calendar-year)'));
     content.innerHTML = renderCalendarPeriod(state, findPeriod, findCalendar, findLimits);
     content.querySelector('details').open = showYear;
+    bindCommonCaps(content,state,{action,api,alive,notice});
     const scope = root.querySelector('#calendar-scope');
     const periodButton = root.querySelector('#calendar-period');
     if (periodButton) periodButton.onclick = () => {
@@ -489,6 +537,18 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       else notice('Tài khoản chưa có quyền ' + roleNames[requestedRole] + '.', true);
       requestedRole = null;
     }
+    if (route) {
+      if (state.role === 'member' && approvalAccess?.review_projects.includes(route.project) &&
+        membership.some(grant => grant.project_id === route.project)) {
+        Object.assign(state, { pane:'review', approvalProject:route.project, approvalYear:route.year,
+          approvalMonth:route.months[0], approvalStatus:'pending', reviewLink:route });
+      } else {
+        state.pane = null;
+        state.reviewLink = null;
+        notice('Bạn không có quyền duyệt dự án trong lời nhắc. Hãy kiểm tra tài khoản đang đăng nhập.',true);
+      }
+      route = null;
+    }
     if (!state.roles.includes(state.role)) state.role = state.roles.length === 1 ? state.roles[0] : null;
     if (!state.role) {
       render();
@@ -519,7 +579,10 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       const openPeriods = periods.filter(period => period.is_open && period.year >= 2026 && activeIds.has(period.project_id));
       const current = openPeriods.find(period => period.year === today.getFullYear() && period.month === today.getMonth() + 1);
       const selected = current ?? openPeriods.sort((a, b) => b.year - a.year || b.month - a.month)[0];
-      if (selected) {
+      const last = draftStore(profile.id).last();
+      if (last && activeIds.has(last.project) && Number.isInteger(last.month) && last.month >= 1 && last.month <= 12 &&
+        Number.isInteger(last.year) && last.year >= 2026 && last.year <= 2100) state.manualScope = last;
+      else if (selected) {
         state.manualScope = { project: selected.project_id, year: selected.year, month: selected.month };
         Object.assign(state, { year: selected.year, month: selected.month });
       }
@@ -535,6 +598,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
   return {
     load: () => action(refresh),
     close() {
+      window.removeEventListener('hashchange', followLink);
       closed = true;
       uploads.abort();
       root.replaceChildren();

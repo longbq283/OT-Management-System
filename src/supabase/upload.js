@@ -1,3 +1,5 @@
+import { draftStore } from './drafts.mjs';
+import { dailyQuota, draftPrompt, confirmOverlap } from './quota.js';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { readExcel } from '../import/reader.mjs';
 import { cellText, colName, detectPeriod, detectTemplate, FIELD_LABELS, previewSheet } from '../import/engine.mjs';
@@ -149,7 +151,7 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       ...new Set(records.flatMap(record => record.warnings ?? [])),
       ...report.warnings.filter(item => included.has(item.employeeId)).map(item =>
         item.employeeId + ' vượt ' + (item.type === 'year' ? 'hạn mức năm' : 'hạn mức tháng') + ' ' + hours(item.excessMinutes) + ' giờ.'),
-      ...report.dayWarnings.filter(item => included.has(item.employeeId)).map(item => item.employeeId + ' trùng ngày ' + item.date + '.')
+      ...report.dayWarnings.filter(item => scope.batch && included.has(item.employeeId)).map(item => item.employeeId + ' trùng ngày ' + item.date + '.')
     ];
     return { rows, work, alerts, replace };
   }
@@ -191,7 +193,7 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
   if (picker) {
     const sheet = root.querySelector('#manual-sheet');
     const periodNotice = root.querySelector('#manual-period-notice');
-    const drafts = state.manualDrafts ??= new Map();
+    const drafts = draftStore(profile.id);
     let requestId = 0;
     const periodArgs = ({ project, year, month }) => ({ p_project: project, p_year: year, p_month: month });
     function showPeriodNotice({ year, month }, period) {
@@ -220,7 +222,7 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       return { period: findPeriod(project, year, month), calendar: calendars?.[0], entries, limitsEnabled, approval };
     }
 
-    function buildSheet(selection, snapshot) {
+    function buildSheet(selection, snapshot, restore = false) {
       const { project, year, month } = selection;
       if (!project) {
         periodNotice.textContent = '';
@@ -240,12 +242,18 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
         entry.year === year && entry.month === month && entry.employeeId === profile.employee_code);
       const byDay = new Map(current?.days.map(day => [Number(day.date.slice(-2)), day.minutes]));
       const key = periodKey(project, year, month);
-      const draft = drafts.get(key);
+      const quota = dailyQuota(snapshot, scope, state.projects, types.length);
+      const version = JSON.stringify(snapshot.version ?? [current?.id, snapshot.approval]);
+      const stored = drafts.read(key, types.length);
+      const draft = restore ? stored : null;
+      const choosing = stored && !restore;
       const requiresApproval = state.approvalAccess?.submit_projects.includes(project);
       const previousUnit = snapshot.previous_unit ?? entries.filter(entry => entry.status === 'active' && entry.unit &&
         entry.employeeId === profile.employee_code && (entry.year < year || (entry.year === year && entry.month <= month)))
         .sort((a, b) => b.year - a.year || b.month - a.month)[0]?.unit;
-      sheet.innerHTML = `<form id="manual-ot">
+      sheet.innerHTML = `${choosing ? draftPrompt(stored, version, current, quota, requiresApproval) : ''}
+        <form id="manual-ot" ${choosing ? 'inert' : ''}>
+        <p id="draft-status" role="status" class="account-muted"></p>
         <div class="manual-unit">${renderUnitPicker({
           id: 'manual-unit', scope: profile.id, label: 'Đơn vị (Ban/TT)', required: true,
           selected: draft?.unit ?? (current?.unit || previousUnit || ''),
@@ -261,10 +269,13 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
           rows: [
             { label: 'Loại ngày', cell: type => esc(type) },
             ...(limits ? [{ label: 'Giới hạn (giờ)', cell: (_, day) => hours(limits[day - 1]) }] : []),
+            ...(snapshot.caps ? [{ label: 'Có thể chấm (giờ)', cell: (_, day) =>
+              quota[day-1].limit ? durationValue(quota[day-1].limit) : 'Hết' }] : []),
             { label: 'Số giờ OT', cell: (_, day) => `<input name="duration" inputmode="decimal" autocomplete="off"
               aria-label="Giờ OT ngày ${day}" value="${esc(draft?.values[day - 1] ?? (byDay.has(day) ? durationValue(byDay.get(day)) : ''))}">` }
           ]
         })}
+        <div id="quota-summary" aria-live="polite"></div>
         ${state.approvalAccess ? '<p class="account-muted" id="manual-approval-status" role="status"></p>' : ''}
         <div class="month-actions"><output aria-live="polite" id="manual-total"></output></div>
         <section class="manual-review" aria-labelledby="manual-review-title">
@@ -278,6 +289,18 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
         </section>
       </form>`;
       const form = sheet.querySelector('form');
+      if (choosing) {
+        sheet.querySelector('#restore-draft').onclick = () => {
+          buildSheet(selection,snapshot,true);
+          sheet.querySelector('[name=duration]').focus();
+        };
+        sheet.querySelector('#discard-draft').onclick = () => {
+          drafts.delete(key);
+          buildSheet(selection,snapshot);
+          sheet.querySelector('#manual-unit').focus();
+        };
+      }
+      const draftStatus = form.querySelector('#draft-status');
       const inputs = [...form.querySelectorAll('input[name=duration]')];
       const approvalStatus = form.querySelector('#manual-approval-status');
       if (approvalStatus) {
@@ -288,41 +311,71 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       }
       const unitPicker = bindUnitPicker(form.querySelector('#manual-unit'), { scope: profile.id, onInput: editDraft });
       function keepDraft() {
-        drafts.set(key, { unit: unitPicker.value(), values: inputs.map(input => input.value) });
+        const persisted = drafts.write(key, { selection, version, time:Date.now(), unit:unitPicker.value(), values:inputs.map(input => input.value) });
+        draftStatus.textContent = persisted ? 'Đã lưu nháp trên tab này · Chưa lưu OT.'
+          : 'Trình duyệt không lưu được nháp. Tải lại trang sẽ mất thay đổi.';
       }
       function editDraft() {
+        notice();
         keepDraft();
         updateDraft();
       }
       const confirmed = form.elements.confirmed;
       const saveButton = form.querySelector('button[type=submit]');
       let prepared;
+      let overlaps = [];
+      if (draft) keepDraft();
       function updateDraft() {
         confirmed.checked = false;
         const minutes = inputs.map(input => durationMinutes(input.value));
         const issues = minutes.map((value, index) => {
           if (value === null) return 'Ngày ' + (index + 1) + ' cần số giờ từ 0 đến 24.';
+          if (quota[index].used && value > quota[index].limit) return 'Ngày ' + (index+1) + ' chỉ còn ' + hours(quota[index].limit) + ' giờ cho dự án này.';
           if (limits && value > limits[index]) return 'Ngày ' + (index + 1) + ' vượt giới hạn ' + hours(limits[index]) + ' giờ OT.';
+          if (value > quota[index].limit) return 'Ngày ' + (index+1) + ' vượt trần chung ' + hours(quota[index].limit) + ' giờ.';
           return '';
         });
+        overlaps = [];
+        form.querySelector('#quota-summary').innerHTML = quota.map((q,i) => {
+          const value = minutes[i];
+          if (q.used && value > 0) overlaps.push({ ...q, value, day:i+1 });
+          if (!issues[i] && !q.used && !q.own?.pending && q.limit) return '';
+          const own = q.own?.pending ? ' · Kỳ này đang chờ duyệt ' + hours(q.own.pending) + ' giờ' +
+            (q.own.saved ? ', đã lưu ' + hours(q.own.saved) + ' giờ' : '') : '';
+          const balance = q.cap == null ? '' : ' · Dự án khác đã dùng ' + hours(q.used) + '/' + hours(q.cap) + ' giờ';
+          return `<p class="ot-alert" id="quota-${i}"><strong>Ngày ${i+1}/${month}</strong>${q.used ? ' · ' + esc(q.detail) + balance : ''}${own}
+            ${q.limit ? '<br>Có thể chấm ở ' + esc(projectCode) + ' tối đa ' + hours(q.limit) + ' giờ'
+              : '<br>Hết hạn mức. Hãy kiểm tra lịch hoặc giảm giờ ở dự án khác.'}
+            ${issues[i] ? '<br><strong>' + esc(issues[i]) + '</strong>' : ''}</p>`;
+        }).join('');
         inputs.forEach((input, index) => {
+          if (form.querySelector('#quota-' + index)) input.setAttribute('aria-describedby','quota-' + index);
+          else input.removeAttribute('aria-describedby');
           if (issues[index]) input.setAttribute('aria-invalid', 'true');
           else input.removeAttribute('aria-invalid');
         });
         const error = issues.find(Boolean);
         const unit = unitPicker.value();
         const record = dailyRecord(minutes, types, profile, selection, unit);
-        const canSave = editable && !error && Boolean(unit) && record.totalMinutes > 0;
+        const canSave = !choosing && editable && !error && Boolean(unit) && record.totalMinutes > 0;
         prepared = canSave ? buildPreview(scope, [record]) : null;
         const summary = error ? { ...record, ntMinutes: null, nnMinutes: null, totalMinutes: null } : record;
         form.querySelector('#manual-summary').innerHTML = summaryMarkup([summary], prepared?.alerts);
         form.querySelector('#manual-unit-required').hidden = !editable || Boolean(unit) || !record.totalMinutes;
         form.querySelector('#manual-total').textContent = error || 'Tổng OT ' + hours(record.totalMinutes) + ' giờ';
-        confirmed.disabled = !canSave;
-        saveButton.disabled = true;
+        confirmed.parentElement.hidden = overlaps.length > 0;
+        confirmed.disabled = !canSave || overlaps.length > 0;
+        saveButton.disabled = !canSave || !overlaps.length;
       }
       updateDraft();
-      for (const input of inputs) input.oninput = editDraft;
+      for (const [index,input] of inputs.entries()) {
+        input.oninput = editDraft;
+        input.onfocus = () => {
+          const summary = form.querySelector('#quota-summary');
+          const alert = form.querySelector('#quota-' + index);
+          if (alert) summary.scrollTop += alert.getBoundingClientRect().top - summary.getBoundingClientRect().top;
+        };
+      }
       confirmed.onchange = () => { saveButton.disabled = !prepared || !confirmed.checked; };
       form.onpaste = event => {
         const first = inputs.indexOf(event.target);
@@ -338,17 +391,21 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
         keepDraft();
         updateDraft();
       };
-      form.onsubmit = event => {
+      form.onsubmit = async event => {
         event.preventDefault();
-        if (!prepared || !confirmed.checked || !picker.reportValidity()) return;
+        if (!prepared || !picker.reportValidity()) return;
+        const candidate = prepared;
+        if (overlaps.length && !await confirmOverlap(form,overlaps,projectCode,month,prepared.replace)) return;
+        if (!form.isConnected || candidate !== prepared) return;
         action(async () => {
           unitPicker.finish();
-          if (!prepared || !confirmed.checked) return;
+          if (!prepared || (!overlaps.length && !confirmed.checked)) return;
           const { rows, replace } = prepared;
           const controls = [...picker.querySelectorAll('input, select'), ...inputs, ...unitPicker.controls, confirmed];
           const enabled = controls.filter(control => !control.disabled);
           enabled.forEach(control => { control.disabled = true; });
           try {
+            draftStatus.textContent = requiresApproval ? 'Đang gửi duyệt…' : 'Đang lưu OT…';
             if (snapshot.version) {
               const updated = await api.rpc('ot_save_my_entry', { ...periodArgs(selection), p_period_revision: period.revision,
                 p_expected_version: snapshot.version, p_entry: rows[0] });
@@ -359,6 +416,14 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
             } else {
               await save(scope, rows, replace, () => drafts.delete(key));
             }
+          } catch (error) {
+            draftStatus.textContent = 'Chưa lưu OT. Nháp vẫn được giữ trên tab này.';
+            if (error.code === 'PT409') {
+              const latest = await loadPersonalPeriod(selection);
+              if (alive() && form.isConnected) buildSheet(selection, latest,
+                error.key === 'OT_SHARED_LIMIT' && version === JSON.stringify(latest.version));
+            }
+            throw error;
           } finally {
             enabled.forEach(control => { control.disabled = false; });
           }
@@ -366,7 +431,12 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       };
     }
     async function selectPeriod() {
-      if (picker.elements.project.value && !picker.checkValidity()) return;
+      if (picker.elements.project.value && !picker.checkValidity()) {
+        requestId++;
+        sheet.replaceChildren();
+        periodNotice.textContent = 'Nhập đủ năm từ 2026 đến 2100.';
+        return;
+      }
       const fields = new FormData(picker);
       const project = fields.get('project');
       const year = Number(fields.get('year'));

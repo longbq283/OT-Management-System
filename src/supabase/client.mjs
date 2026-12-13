@@ -1,3 +1,4 @@
+import { clearDrafts } from './drafts.mjs';
 export const SUPABASE_URL = 'https://zlvukgylpcuwpvmkuxgm.supabase.co';
 const PUBLISHABLE_KEY = 'sb_publishable_9egkmRYStJQsCOMYUPAcAg_ZX4rDAuW';
 const sessionKey = 'ot-workspace:session';
@@ -53,6 +54,7 @@ const errorMessages = {
   OT_CALENDAR_INVALID: 'Lịch cần có đủ các ngày trong tháng và loại ngày hợp lệ.',
   OT_CALENDAR_OPEN: 'Hãy khóa kỳ trước khi sửa lịch.',
   OT_DAY_TYPE: 'Loại ngày OT không khớp lịch đã lưu. Vui lòng tải lại và xem trước lại.',
+  OT_SHARED_LIMIT: 'Vượt hạn mức OT chung trong ngày. Kiểm tra giờ đã lưu và phiếu chờ ở các dự án khác.',
   OT_DAILY_LIMIT: 'Có ngày vượt giới hạn giờ của dự án. Hãy tải lại lịch và điều chỉnh số giờ.',
   OT_LIMITS_INVALID: 'Giới hạn OT cần từ 0 đến 24 giờ cho từng ngày.',
   OT_DAILY_REQUIRED: 'Kỳ này yêu cầu số giờ chi tiết theo từng ngày.',
@@ -163,6 +165,13 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       const error = Error(emailFailure ?? message ?? (response.status === 401
         ? 'Phiên đã hết hạn. Vui lòng đăng nhập lại.'
         : 'Supabase không xử lý được yêu cầu (HTTP ' + response.status + ').'));
+      error.key = key;
+      if (key === 'OT_SHARED_LIMIT') {
+        try {
+          const detail = JSON.parse(result.details);
+          error.message = 'Ngày ' + detail.date + ' · Mã ' + detail.employee + ' · ' + error.message;
+        } catch { /* Older responses omit detail. */ }
+      }
       error.status = response.status;
       error.code = code;
       throw error;
@@ -289,6 +298,7 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       });
     },
     async signOut() {
+      clearDrafts();
       const token = session?.token;
       remember(null);
       if (token) await auth('logout?scope=local', undefined, { token });

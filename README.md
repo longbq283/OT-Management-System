@@ -2,6 +2,8 @@
 
 Website tiếng Việt bằng HTML, CSS, JavaScript thuần và SheetJS cục bộ. Bản GitHub Pages mở không gian OT dùng Supabase, có tài khoản BIDV, duyệt hồ sơ, phân công dự án và khóa kỳ. Xem [hướng dẫn triển khai Supabase và chuyển dữ liệu](docs/supabase.md). Các hướng dẫn dưới đây về IndexedDB và GitHub là tài liệu của bản cục bộ và đồng bộ cũ.
 
+Trên bản Supabase, trần OT theo ngày áp dụng chung cho mỗi cán bộ trên tất cả dự án. Xem [cách cấu hình, triển khai và kiểm thử](docs/supabase.md#bản-cập-nhật-trần-chung-báo-cáo-và-nhắc-duyệt).
+
 ## Chạy
 
 ```sh
@@ -47,7 +49,7 @@ Nếu thiết bị đã có một kho cục bộ khác với bản chung, ứng 
 - Mã cán bộ giữ dạng chuỗi, bảo toàn số 0 đầu. Một mã có thể tham gia nhiều dự án. Cùng mã khác tên/cùng tên khác mã được cảnh báo, không tự gộp.
 - Tính bằng phút nguyên: 40h/tháng/người và 200h/năm/người. Vượt chỉ cảnh báo, không chặn upload.
 - **Lọc một dự án chỉ lọc số giờ hiển thị và nhóm cán bộ; hạn mức vẫn cộng toàn bộ dự án.** Khi xem năm, kiểm tra 40h riêng cho từng tháng. Các năm không cộng vào nhau để so hạn mức năm.
-- Trùng ngày giữa dự án chỉ cảnh báo, không xóa hay tự loại khỏi tổng. Dữ liệu tổng hợp không đủ để kiểm tra ngày được ghi rõ.
+- Riêng bản cục bộ IndexedDB, trùng ngày giữa dự án chỉ cảnh báo, không xóa hay tự loại khỏi tổng. Dữ liệu tổng hợp không đủ để kiểm tra ngày được ghi rõ.
 - Lỗi định dạng, thiếu mã/tên hoặc giờ âm phải sửa trước khi lưu. Giờ hiển thị tối đa 2 số thập phân, số liệu gốc dùng phút nguyên.
 
 ## Cấu trúc

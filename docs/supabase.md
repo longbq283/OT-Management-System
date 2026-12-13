@@ -2,6 +2,53 @@
 
 Trang tài khoản và nghiệp vụ là `kiem-tra-tai-khoan.html`. GitHub Pages tự mở trang này từ trang chủ. Khi phát triển trên localhost, mở đường dẫn tài khoản trực tiếp. Bản cục bộ vẫn có ở `?legacy=1#/backup`, dùng IndexedDB để đọc, xuất và khôi phục bản sao cũ. Đồng bộ GitHub cũ chỉ được kích hoạt bằng tham số `shared=1` trên localhost để phục vụ các bài kiểm thử mô phỏng.
 
+## Bản cập nhật trần chung, báo cáo và nhắc duyệt
+
+### Thứ tự triển khai
+
+1. Sao lưu database. Kiểm tra đã có `202612120003_gmail_approval_delivery_claims.sql` và các migration trước đó. Đối chiếu tên và đối tượng trong database nếu lịch sử Supabase dùng mã thời gian khác. Hai migration mới chuyển hàm cũ vào schema riêng, chỉ chạy một lần.
+2. Trong SQL Editor, chạy toàn bộ [20261213130521_shared_daily_quota.sql](../supabase/migrations/20261213130521_shared_daily_quota.sql). Đối chiếu trần và danh sách rà soát bên dưới.
+3. Chạy [20261213130523_approval_delivery.sql](../supabase/migrations/20261213130523_approval_delivery.sql). Giữ bảng và RPC gửi cũ để tương thích trong khi chuyển phiên bản. Khóa gửi cũ không chứa mã phiếu, nên chọn lúc đã qua 30 phút từ lần nhắc cuối và tránh thao tác nhắc trong khi chuyển bản.
+4. Triển khai bản web lên GitHub Pages từ nhánh phát hành. Kiểm tra trang `kiem-tra-tai-khoan.html` nhận mã mới và mở được đường dẫn duyệt rồi cập nhật Edge Function. Cách này giúp liên kết trong thư mới hoạt động ngay khi nhận.
+5. Ở thư mục gốc repo, với Supabase CLI đã đăng nhập và liên kết đúng dự án, chạy `supabase functions deploy ot-remind-approval --no-verify-jwt`. Đóng gói cả `index.ts` và `delivery.ts`. Hàm xác thực Bearer bằng Auth và gọi RPC nhắc với quyền người dùng trước khi dùng quyền dịch vụ. Giữ nguyên `OT_GMAIL_USER`, `OT_GMAIL_APP_PASSWORD`, TLS cổng 465 và cấu hình Supabase Auth/OTP. Không đặt bí mật trong mã trình duyệt.
+
+### Nguồn trần và dữ liệu cũ
+
+- Khi nâng cấp, `ot_private.daily_caps` khởi tạo mỗi ngày bằng **mức lớn nhất** của các lịch dự án đã có cho ngày đó. Lịch thiếu mức riêng dùng 120 phút với NT và 240 phút với NN/L. Cách này giữ khả năng chấm của dự án có mức cao nhất. Ví dụ A đặt 60 và B đặt 120 thì tổng tối đa là 120, riêng A tối đa 60. Hãy rà soát các ngoại lệ trước khi mở kỳ.
+- Sau khởi tạo, thay đổi lịch dự án không nâng trần chung. Ngày chưa có cấu hình chung lấy 120 phút từ thứ Hai đến thứ Sáu, 240 phút thứ Bảy và Chủ nhật. **Quản trị hệ thống → Lịch & kỳ nhập → Trần OT chung của tất cả dự án** cho phép đặt giờ theo ngày, gồm lễ, ngày làm bù và ngày cấm OT. Muốn cho phép chia 8 giờ cuối tuần, đặt trần chung ngày đó là 8 và kiểm tra mức riêng của từng dự án. Thay đổi trần được ghi nhật ký. Trần thấp hơn có thể khiến phiếu đang chờ cần trả lại để chỉnh.
+- Mỗi mã cán bộ và tháng có một hàng khóa ghi trong `ot_private.quota_fences`. Sau khi lấy khóa, trigger kiểm tra từng ngày theo phút nguyên. Mỗi dự án giữ số lớn hơn giữa giờ hiệu lực và giờ xin duyệt của ngày đó. Phiếu trả lại hoặc đã thay thế không giữ giờ. Thành viên mất quyền ở dự án cũ vẫn bị tính giờ, ẩn định danh dự án đó. Ghi Excel theo lô sẽ hoàn tác cả lô khi có lỗi. Bản tổng hợp không có ngày không thể phân bổ để kiểm tra trần ngày. Hạn mức tháng và năm vẫn là cảnh báo.
+- Không tự cắt giờ lịch sử. Chủ database chạy truy vấn sau trong SQL Editor để liệt kê ngày vượt mức, đếm bản tổng hợp và xác nhận các quyền. Đối chiếu từng trường hợp với nghiệp vụ trước khi điều chỉnh.
+
+```sql
+select * from ot_private.quota_review order by work_day, employee_code;
+select count(*) as aggregate_only from public.ot_entries where active and source='summary';
+select to_regprocedure('public.ot_month_caps(integer,integer)') as caps_rpc,
+       to_regprocedure('public.ot_review_periods(uuid,bigint,integer)') as review_rpc,
+       has_function_privilege('authenticated',
+         'public.ot_reserve_delivery(uuid,bigint,integer,integer,uuid)','execute') as client_can_reserve,
+       has_function_privilege('service_role',
+         'public.ot_reserve_delivery(uuid,bigint,integer,integer,uuid)','execute') as service_can_reserve;
+```
+
+Hai RPC phải hiện tên, hai cột quyền lần lượt là `false` và `true`.
+
+### Kiểm tra sau triển khai
+
+Dùng dự án thử, hai tài khoản quản trị và hòm thư thử được phép nhận nhắc.
+
+1. Cho một cán bộ thuộc A và B. Kiểm tra 60 + 60 phút được lưu sau xác nhận, 120 + 1 bị chặn. Thử 180 + 300 và 480 + 1 ở ngày đặt 480 phút. Gửi phiếu sửa giảm, kiểm tra giờ đang giữ chỉ giảm sau duyệt. Trả lại phiếu tăng rồi kiểm tra phần giờ được giải phóng.
+2. Nhập giờ và đơn vị, tải lại cùng tab, chọn khôi phục hoặc bỏ nháp. Khi có sửa từ phiên khác, đối chiếu trước khi xác nhận. Nháp nằm trong `sessionStorage` của tab, không khôi phục được sau khi đóng tab hoặc đăng xuất. Nếu trình duyệt chặn lưu trữ, giao diện cảnh báo nháp chỉ còn trong bộ nhớ.
+3. Với từng vai trò quản trị, đổi nhanh dự án và kỳ. Kiểm tra nút xuất khóa lúc tải, CSV và Excel đúng từ khóa. Tìm kiếm chỉ lọc danh sách cán bộ và tệp phân tích. Số chờ và thao tác nhắc tính cho cả nhóm theo dự án và kỳ. Xóa tìm kiếm, chọn báo cáo tháng của một dự án rồi mở tệp trình ký. Kiểm tra mã có số 0 đầu, công thức và A3 ngang.
+4. Nhắc tháng 12 rồi nhắc năm có thêm phiếu tháng 11. Kiểm tra riêng từng người nhận, lời nhắc mới chỉ gửi cho phần chưa nhắc trong 30 phút. Lần bỏ qua không kéo dài cửa sổ. Gmail chấp nhận chỉ xác nhận máy chủ đã nhận thư. Khi SMTP từ chối rõ ràng, có thể thử lại. Khi mất phản hồi, giữ chỗ 30 phút để tránh gửi lặp. Dù email lỗi, kiểm tra lời nhắc trong ứng dụng và trạng thái chờ vẫn còn.
+5. Mở thư bằng người duyệt chính và người duyệt thay khi đã đăng xuất. Sau đăng nhập phải vào **Duyệt bảng chấm OT** đúng nhóm, dự án và kỳ. Với nhiều tháng, chọn từ danh sách kỳ. Sau khi duyệt hoặc trả lại, mở lại liên kết và kiểm tra trạng thái. Tài khoản ngoài quyền không được thấy chi tiết. Kiểm tra RPC báo cáo và nhắc ngoài dự án trả `42501`. RPC đọc phiếu và danh sách kỳ ngoài quyền trả danh sách rỗng.
+6. Kiểm tra trên điện thoại, dùng phím Tab và Escape để mở, đóng và trở về nút trước đó. Thử lại đăng nhập, đổi mật khẩu bằng mật khẩu cũ và quên mật khẩu bằng OTP trên tài khoản thử.
+
+### Chạy lại kiểm thử
+
+- `npm test` đã gồm `tests/browser/ot-workflows.cjs`. Đặt `OT_SIGNING_CHECK` bằng đường dẫn tuyệt đối đến tệp XLSX thử nếu muốn lưu lại tệp tải từ Chromium. Nên chạy trên bản sao vì bộ tổng hợp ghi kết quả vào docs.
+- Chạy `deno check --no-lock --node-modules-dir=none supabase/functions/ot-remind-approval/index.ts` và `deno test --no-lock --node-modules-dir=none supabase/functions/ot-remind-approval/delivery_test.ts tests/edge/reminder_test.ts`. Kiểm thử dùng dịch vụ gửi giả lập.
+- Chỉ dùng PostgreSQL thử nghiệm trống. Nạp `supabase/tests/fixture.sql`, sau đó toàn bộ migration theo tên tăng dần. Với `psql -v ON_ERROR_STOP=1`, chạy lần lượt `personal-ot-concurrency.sql`, `approval-reminders.sql`, `quota-fixture.sql`, `shared-quota.sql` trong `supabase/tests`. Cuối cùng chạy `bash supabase/tests/quota-race.sh "$TEST_DATABASE_URL"`. Fixture và bài song song ghi dữ liệu giả, cần database thử riêng mỗi lần.
+
 ## Triển khai database
 
 1. Sao lưu database trên Supabase trước khi cập nhật. Chạy `supabase/inspect.sql` trong SQL Editor và đối chiếu bốn bảng hiện có, ACL, RLS, ràng buộc và các hàm đăng ký. Migration được viết theo các tên cột đã cung cấp, khóa dự án và hồ sơ kiểu UUID, khóa kỳ gồm dự án/năm/tháng, cột phiên bản là số nguyên có giá trị mặc định 0. Kiểm tra cả các policy hạn chế hiện có nếu database có thêm policy riêng.
@@ -67,7 +114,7 @@ Khi cập nhật cơ chế lưu OT cá nhân, chạy [202612030001_personal_ot_c
 - Sau đăng nhập, chọn **Thành viên → Nhập giờ OT của tôi** hoặc **Quản trị dự án → Cấu hình lịch và kỳ của dự án**. Có thể mở thẳng bằng đường dẫn `kiem-tra-tai-khoan.html#nhap-ot` hoặc `kiem-tra-tai-khoan.html#cau-hinh-du-an`. Trang kiểm tra quyền sau khi đăng nhập. Tài khoản chỉ có một vai trò được mở thẳng giao diện tương ứng. Đổi vai trò tải dữ liệu theo phạm vi mới. Quyền đã cấp cho tài khoản được Supabase kiểm tra độc lập với lựa chọn trên giao diện.
 - Trong **Lịch & kỳ nhập**, chọn dự án, năm và tháng. Bảng hiện tất cả ngày trong tháng để chỉnh từng cột thành **NT** (ngày thường), **NN** (ngày nghỉ) hoặc **L** (ngày lễ). Lịch gợi ý lấy thứ Bảy và Chủ nhật là ngày nghỉ. Quản trị viên xác nhận các ngoại lệ và ngày lễ theo lịch của đơn vị trước khi bấm **Lưu lịch tháng**. Mục **Xem đủ 12 tháng** hiển thị cả năm. Dòng **Giới hạn (giờ)** cho phép chỉnh riêng từng ngày. Mặc định ngày thường 2 giờ, ngày nghỉ và ngày lễ 4 giờ; 0 giờ cấm nhập OT ngày đó.
 - Sau khi lưu lịch, bấm **Mở kỳ** ngay dưới bảng. Muốn sửa ngày lễ phát sinh, khóa kỳ, lưu lịch mới rồi mở lại. Kỳ cũ còn mở mà chưa có lịch cần khóa để bổ sung lịch trước khi tiếp tục nhập. Lịch chỉnh mới áp dụng cho lần nhập mới; báo cáo đã lưu giữ phân loại gốc.
-- Trong **Nhập OT**, thành viên thấy ngay bảng của kỳ đang mở nếu có, có thể đổi dự án hoặc tháng rồi nhập số giờ vào từng cột ngày hoặc dán một hàng giờ từ Excel. Có thể nhập số thập phân như `1,5` hoặc giờ:phút như `1:30`. Khi kỳ khóa hoặc thiếu lịch, vẫn có thể nhập nháp trong phiên đăng nhập. Dùng **Tải lại dữ liệu** sau khi quản trị viên lưu lịch và mở kỳ. Bảng dự kiến cập nhật ngay bên dưới. Tích xác nhận rồi bấm **Xác nhận lưu OT** khi kỳ đã mở và dữ liệu hợp lệ. Sửa giờ hoặc đơn vị sẽ bỏ dấu xác nhận cũ. Chức năng nhập tệp Excel nằm trong vai trò quản trị hệ thống. Hệ thống lấy loại ngày theo lịch đã lưu và kiểm tra lại tại Supabase. Nhập Excel mới cần số giờ theo ngày để kiểm tra giới hạn. Luồng chuyển dữ liệu lịch sử của quản trị hệ thống vẫn nhận bản tổng hợp không có ngày; hệ thống không suy ra giới hạn từng ngày từ dữ liệu này.
+- Trong **Nhập OT**, thành viên thấy ngay bảng của kỳ đang mở nếu có, có thể đổi dự án hoặc tháng rồi nhập số giờ vào từng cột ngày hoặc dán một hàng giờ từ Excel. Có thể nhập số thập phân như `1,5` hoặc giờ:phút như `1:30`. Khi kỳ khóa hoặc thiếu lịch, vẫn có thể nhập nháp trong phiên đăng nhập. Dùng **Tải lại dữ liệu** sau khi quản trị viên lưu lịch và mở kỳ. Bảng dự kiến cập nhật ngay bên dưới. Với ngày trùng dự án, xác nhận một lần trong hộp thoại. Với các ngày khác, tích xác nhận rồi bấm **Xác nhận lưu OT** khi kỳ đã mở và dữ liệu hợp lệ. Sửa giờ hoặc đơn vị sẽ bỏ dấu xác nhận cũ. Chức năng nhập tệp Excel nằm trong vai trò quản trị hệ thống. Hệ thống lấy loại ngày theo lịch đã lưu và kiểm tra lại tại Supabase. Nhập Excel mới cần số giờ theo ngày để kiểm tra giới hạn. Luồng chuyển dữ liệu lịch sử của quản trị hệ thống vẫn nhận bản tổng hợp không có ngày; hệ thống không suy ra giới hạn từng ngày từ dữ liệu này.
 
 ## Bảng chấm công trình ký
 
@@ -78,8 +125,8 @@ Khi cập nhật cơ chế lưu OT cá nhân, chạy [202612030001_personal_ot_c
 ## Nhắc duyệt từ báo cáo
 
 1. Áp dụng [202612120001_approval_reminders.sql](../supabase/migrations/202612120001_approval_reminders.sql) trong **SQL Editor** sau `202612030001_personal_ot_concurrency.sql`, rồi triển khai bản web lên GitHub Pages. Các RPC mới kiểm tra quyền quản trị tại Supabase. Khi chọn vai trò quản trị dự án, tài khoản phải có phân quyền đang hoạt động trên dự án.
-2. Áp dụng `202612120002_approval_request_details_and_email.sql` và triển khai Edge Function `ot-remind-approval` với `--no-verify-jwt` vì hàm tự xác minh phiên bằng Supabase Auth. Trong **Edge Functions → Secrets**, đặt `RESEND_API_KEY` và `OT_APPROVAL_EMAIL_FROM` với địa chỉ gửi thuộc miền đã xác minh tại Resend. Để dùng Gmail, áp dụng thêm `202612120003_gmail_approval_delivery_claims.sql` rồi cập nhật Edge Function. Đặt `OT_GMAIL_USER` thành địa chỉ Gmail gửi và `OT_GMAIL_APP_PASSWORD` thành mật khẩu ứng dụng của tài khoản đó. Hàm ưu tiên Gmail khi các secret này được cấu hình và dùng TLS trực tiếp qua cổng 465. Mỗi người nhận được gửi tối đa một lần cho cùng phạm vi nhắc trong một khoảng 30 phút. Cấu hình SMTP của Supabase Auth tiếp tục phục vụ OTP. Khi thiếu cấu hình email, ứng dụng vẫn lưu lời nhắc và báo rõ trạng thái email.
-3. Dùng hai dự án thử và một kỳ có cả bảng đã lưu lẫn bảng đang chờ. Mở **Báo cáo** bằng từng vai trò quản trị. Đối chiếu tên nhóm, người duyệt chính, người duyệt thay và số bảng chờ sau khi áp dụng bộ lọc. Bấm **Xem bảng OT** để xem chi tiết theo ngày. Bấm xuất để kiểm tra cảnh báo, sau đó bấm **Nhắc duyệt** cho nhóm.
+2. Áp dụng `202612120002_approval_request_details_and_email.sql` và triển khai Edge Function `ot-remind-approval` với `--no-verify-jwt` vì hàm tự xác minh phiên bằng Supabase Auth. Trong **Edge Functions → Secrets**, đặt `RESEND_API_KEY` và `OT_APPROVAL_EMAIL_FROM` với địa chỉ gửi thuộc miền đã xác minh tại Resend. Để dùng Gmail, áp dụng thêm `202612120003_gmail_approval_delivery_claims.sql` rồi cập nhật Edge Function. Đặt `OT_GMAIL_USER` thành địa chỉ Gmail gửi và `OT_GMAIL_APP_PASSWORD` thành mật khẩu ứng dụng của tài khoản đó. Hàm ưu tiên Gmail khi các secret này được cấu hình và dùng TLS trực tiếp qua cổng 465. Sau khi nâng cấp theo hướng dẫn đầu trang, hệ thống chống trùng theo từng phiếu và người nhận trong 30 phút. Cấu hình SMTP của Supabase Auth tiếp tục phục vụ OTP. Khi thiếu cấu hình email, ứng dụng vẫn lưu lời nhắc và báo rõ trạng thái email.
+3. Dùng hai dự án thử và một kỳ có cả bảng đã lưu lẫn bảng đang chờ. Mở **Báo cáo** bằng từng vai trò quản trị. Đối chiếu tên nhóm, người duyệt chính, người duyệt thay và số bảng chờ khi đổi bộ lọc. Bấm **Xem bảng OT** để xem chi tiết theo ngày. Bấm xuất để kiểm tra cảnh báo, sau đó bấm **Nhắc duyệt** cho nhóm.
 4. Đăng nhập bằng người duyệt chính và người duyệt thay, mở **Duyệt bảng chấm OT** và chọn đúng dự án, tháng, năm. Kiểm tra cột **Nhắc duyệt** hiện thời điểm đã nhắc và bảng vẫn ở trạng thái **Chờ duyệt**. Với kỳ có số bảng chờ bằng 0, bản xuất bắt đầu ngay. Mở tệp và đối chiếu tên dự án, kỳ và tổng giờ.
 5. Dùng tài khoản chỉ quản trị dự án A để kiểm tra dự án B vắng mặt trong bộ lọc. Trên môi trường kiểm thử, dùng JWT của tài khoản này gọi `ot_report_approval_groups` và `ot_remind_approval_group` cho B. Cả hai RPC phải từ chối với SQLSTATE `42501`. Bộ kiểm thử [approval-reminders.sql](../supabase/tests/approval-reminders.sql) tái hiện các kiểm tra quyền và luồng nhắc trên PostgreSQL đã nạp fixture và toàn bộ migration.
 
