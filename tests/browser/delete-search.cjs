@@ -17,7 +17,10 @@ try{
   await save('BIDC',2025,10,[record(0,3,2025,10)],'SYNTH_legacy.xlsx');return id;
  });
  await page.reload();await page.goto(base+'/#/upload');assert.equal(await page.locator('#real-year').evaluate(el=>el.tagName),'SELECT');assert.equal(await page.locator('#real-year option[value="2025"]').count(),0);assert.equal(await page.locator('#real-year option[value="2026"]').count(),1);assert.equal(await page.locator('#real-year option[value="2100"]').count(),1);assert.equal(await page.locator('#real-year').inputValue(),'');
- await page.goto(base+'/#/reports');await page.locator('[data-filter="year"]').selectOption('2026');await page.locator('[data-filter="month"]').selectOption('10');await page.locator('[data-filter="project"]').selectOption('BIDC');await page.locator('#report-search').fill('nguyen gia lap');
+ await page.goto(base+'/#/reports');
+ assert.equal(await page.locator('[data-filter="year"] option[value="2025"]').count(),0);
+ assert.equal(await page.locator('[data-action="open-period"][data-year="2025"]').count(),0);
+ await page.locator('[data-filter="year"]').selectOption('2026');await page.locator('[data-filter="month"]').selectOption('10');await page.locator('[data-filter="project"]').selectOption('BIDC');await page.locator('#report-search').fill('nguyen gia lap');
  assert.equal(await page.locator('[data-action="employee-detail"]').count(),1);assert.match(await page.locator('[data-action="employee-detail"]').first().locator('xpath=ancestor::tr').innerText(),/43h/);assert.match(await page.locator('[data-action="employee-detail"]').first().locator('xpath=ancestor::tr').innerText(),/25h/);
  await page.locator('[data-report="yearly"]').click();assert.equal(await page.locator('#report-search').inputValue(),'nguyen gia lap');assert.equal(await page.locator('[data-action="employee-detail"]').count(),1);assert.match(await page.locator('[data-action="employee-detail"]').first().locator('xpath=ancestor::tr').innerText(),/44h/);
  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-action="export-excel"]').click()]);const book=XLSX.read(readFileSync(await download.path()),{type:'buffer'});

@@ -1,15 +1,17 @@
+import { bindYearPickers, currentOTYear } from '../ui/ot-year.mjs';
+import { validUploadYear } from '../import/periods.mjs';
 import { bindAccountSearch } from './member-picker.js?v=5';
 import { icon } from './icons.mjs';
 import { draftStore } from './drafts.mjs';
-import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=7';
-import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=14';
+import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=8';
+import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=15';
 import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=12';
-import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=10';
+import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=11';
 import { defaultLimit, durationMinutes, durationValue, jumpToDay } from './month-grid.js?v=9';
 import { bindMigration } from './migration.js?v=8';
 import { fromDatabase, periodKey } from './records.mjs';
-import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, reportResults, renderReportGroups } from './report.js?v=14';
-import { bindUpload, renderUpload } from './upload.js?v=16';
+import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, reportResults, renderReportGroups } from './report.js?v=15';
+import { bindUpload, renderUpload } from './upload.js?v=17';
 import { download, option } from './ui.mjs';
 
 const roleNames = { system: 'Quản trị hệ thống', project: 'Quản trị dự án', member: 'Thành viên' };
@@ -25,9 +27,9 @@ const isMissingRpc = error => error.code === 'PGRST202' || (error.status === 404
 
 export function mountWorkspace(root, { api, profile, notice, expire }) {
   const today = new Date();
-  const state = { year: today.getFullYear(), month: today.getMonth() + 1,
+  const state = { year: currentOTYear(today), month: today.getMonth() + 1,
     project: 'all', reportMode: 'monthly', query: '', role: null,
-    calendarYear: today.getFullYear(), calendarMonth: today.getMonth() + 1 };
+    calendarYear: currentOTYear(today), calendarMonth: today.getMonth() + 1 };
   const uploads = new AbortController();
   let closed = false;
   let busy = false;
@@ -40,6 +42,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     void action(refresh);
   }
   window.addEventListener('hashchange', followLink);
+  bindYearPickers(root, uploads.signal);
   root.addEventListener('click', jumpToDay, { signal: uploads.signal });
   const alive = () => !closed && api.userId === profile.id;
   const findPeriod = (project, year, month) => state.periodIndex.get(periodKey(project, year, month));
@@ -344,7 +347,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       const annual = fields.mode.value === 'yearly';
       fields.month.disabled = annual;
       const project = state.projects.find(p => p.id === fields.project.value);
-      const filters = { project: fields.project.value, year: fields.year.valueAsNumber,
+      const filters = { project: fields.project.value, year: Number(fields.year.value),
         month: annual ? state.month : fields.month.valueAsNumber, reportMode: fields.mode.value, query: fields.query.value.trim() };
       const current = () => alive() && form.isConnected && id === sequence && state.pane === 'report';
       lockExports(true);
@@ -352,9 +355,9 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       results.replaceChildren();
       form.removeAttribute('aria-busy');
       if (hint) hint.textContent = '';
-      if (!form.checkValidity() || (!project && filters.project !== 'all')) {
+      if (!form.checkValidity() || !validUploadYear(filters.year) || (!project && filters.project !== 'all')) {
         status.textContent = !project && filters.project !== 'all' ? 'Dự án ngoài phạm vi truy cập.'
-          : 'Nhập đủ năm từ 2000 đến 2100 và tháng từ 1 đến 12.';
+          : 'Chọn năm từ 2026 đến 2100 và nhập tháng từ 1 đến 12.';
         return;
       }
       form.setAttribute('aria-busy', 'true');
@@ -455,7 +458,6 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       renderCalendarContent();
     }
     scope.onchange = selectCalendarPeriod;
-    scope.elements.year.oninput = selectCalendarPeriod;
     renderCalendarContent();
   }
 
@@ -595,12 +597,12 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     if (member && !state.manualScope) {
       const active = projects.filter(project => project.status === 'active');
       const activeIds = new Set(active.map(project => project.id));
-      const openPeriods = periods.filter(period => period.is_open && period.year >= 2026 && activeIds.has(period.project_id));
-      const current = openPeriods.find(period => period.year === today.getFullYear() && period.month === today.getMonth() + 1);
+      const openPeriods = periods.filter(period => period.is_open && validUploadYear(period.year) && activeIds.has(period.project_id));
+      const current = openPeriods.find(period => period.year === currentOTYear(today) && period.month === today.getMonth() + 1);
       const selected = current ?? openPeriods.sort((a, b) => b.year - a.year || b.month - a.month)[0];
       const last = draftStore(profile.id).last();
       if (last && activeIds.has(last.project) && Number.isInteger(last.month) && last.month >= 1 && last.month <= 12 &&
-        Number.isInteger(last.year) && last.year >= 2026 && last.year <= 2100) state.manualScope = last;
+        Number.isInteger(last.year) && validUploadYear(last.year)) state.manualScope = last;
       else if (selected) {
         state.manualScope = { project: selected.project_id, year: selected.year, month: selected.month };
         Object.assign(state, { year: selected.year, month: selected.month });

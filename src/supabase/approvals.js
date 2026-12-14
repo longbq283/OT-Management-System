@@ -1,3 +1,5 @@
+import { validUploadYear } from '../import/periods.mjs';
+import { renderYearPicker } from '../ui/ot-year.mjs';
 import { defaultLimit, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=9';
 import { bindAccountSearch, bindMemberPicker, renderMemberPicker } from './member-picker.js?v=5';
 import { esc, hours, option, projectOptions, table } from './ui.mjs?v=2';
@@ -130,7 +132,7 @@ export function reviewRoute(hash) {
   const group = params.get('group');
   const year = Number(params.get('year'));
   const months = [...new Set((params.get('months') ?? '').split(',').map(Number))];
-  if (!project || !/^[1-9]\d{0,18}$/.test(group) || !Number.isInteger(year) || year < 2000 || year > 2100 ||
+  if (!project || !/^[1-9]\d{0,18}$/.test(group) || !validUploadYear(year) ||
     months.some(m => !Number.isInteger(m) || m < 1 || m > 12)) return null;
   return { project, group, year, months, request:params.get('request') };
 }
@@ -211,7 +213,7 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
     target.innerHTML = `<h2>Duyệt bảng chấm OT</h2>
       <div class="account-grid">
         <label>Dự án<select id="approval-review-project">${projectOptions(projects,project)}</select></label>
-        <label>Năm<input type="number" id="approval-review-year" min="2000" max="2100" required value="${year}"></label>
+        ${renderYearPicker('approval-review-year', year)}
         <label>Tháng<select id="approval-review-month">${monthOptions(month)}</select></label>
       </div>
       <div class="account-actions">${Object.entries(statusLabels).map(([key,label]) => `<button type="button"

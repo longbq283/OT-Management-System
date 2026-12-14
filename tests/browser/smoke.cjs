@@ -43,7 +43,8 @@ async function run() {
     await goto('dashboard');
     await page.screenshot({ path: path.join(artifacts, 'dashboard-desktop.png'), fullPage: true });
     assert.equal(await page.locator('.stat-value').first().innerText(), '48');
-    await page.locator('[data-filter="year"]').selectOption('2025');
+    assert.equal(await page.locator('[data-filter="year"] option[value="2025"]').count(),0);
+    await page.locator('[data-filter="year"]').selectOption('2027');
     assert.match(await page.locator('.stat-value').nth(2).innerText(), /^0/);
     await page.locator('[data-filter="year"]').selectOption('2026');
     await goto('employees');

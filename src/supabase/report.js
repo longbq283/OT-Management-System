@@ -1,3 +1,4 @@
+import { renderYearPicker } from '../ui/ot-year.mjs';
 import { icon } from './icons.mjs';
 import { buildOTReport } from '../domain/reports.mjs';
 import { createOTWorkbook, loadSheetJS } from '../reports/excel-export.mjs';
@@ -9,7 +10,7 @@ export function renderReport(state) {
     <h2>Báo cáo và tra cứu OT</h2>
     <form id="report-form">
       <div class="account-grid">
-        <label>Năm<input name="year" type="number" min="2000" max="2100" required value="${state.year}"></label>
+        ${renderYearPicker('report-year', state.year)}
         <label>Tháng<input name="month" type="number" min="1" max="12" required value="${state.month}"></label>
         <label>Dự án<select name="project">${option('all', 'Tất cả dự án', state.project)}${projectOptions(state.projects, state.project)}</select></label>
         <label>Loại báo cáo<select name="mode">${option('monthly', 'Báo cáo tháng', state.reportMode)}${option('yearly', 'Báo cáo năm', state.reportMode)}</select></label>

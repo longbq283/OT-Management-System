@@ -341,7 +341,7 @@ async function chooseAccount(form, query, expected) {
 
 async function fillPeriod(page, selector, project) {
   await page.locator(selector + ' [name=project]').selectOption(project);
-  await page.locator(selector + ' [name=year]').fill('2026');
+  await page.locator(selector + ' [name=year]').selectOption('2026');
   const month = page.locator(selector + ' [name=month]');
   if (await month.evaluate(el => el.tagName === 'SELECT')) await month.selectOption('11');
   else await month.fill('11');
@@ -564,7 +564,7 @@ async function run() {
 
     await operator.locator('[data-pane=calendar]').click();
     await fillPeriod(operator, '#calendar-scope', 'pr-a');
-    await operator.locator('#calendar-scope [name=year]').fill('2028');
+    await operator.locator('#calendar-scope [name=year]').selectOption('2028');
     await operator.locator('#calendar-scope [name=year]').blur();
     await operator.locator('#calendar-scope [name=month]').selectOption('2');
     assert.equal(await operator.locator('#calendar-days select').count(), 29);
@@ -660,7 +660,7 @@ async function run() {
     const startReport = calls.length;
     await page.locator('[data-pane=report]').click();
     const report = '#report-form';
-    await page.locator(report + ' [name=year]').fill('2026');
+    await page.locator(report + ' [name=year]').selectOption('2026');
     await page.locator(report + ' [name=month]').fill('11');
     await page.locator(report + ' [name=project]').selectOption('pr-a');
 
@@ -686,7 +686,7 @@ async function run() {
     await operator.locator('#excel-ot [name=file]').setInputFiles({
       name: 'fixture.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: workbook
     });
-    await operator.locator('#excel-ot button').click();
+    await operator.locator('#excel-ot button.primary').click();
     await operator.locator('#excel-mapping button').click();
     await operator.locator('#commit-ot input').check();
     await operator.locator('#commit-ot button.primary').click();
@@ -946,7 +946,7 @@ async function run() {
     await login(manager,admin);
     assert.equal(await manager.locator('[data-pane=backup]').count(),0);
     await manager.locator('[data-pane=review]').click();
-    await manager.locator('#approval-review-year').fill('2026');
+    await manager.locator('#approval-review-year').selectOption('2026');
     await manager.locator('#approval-review-month').selectOption('11');
     const details = manager.locator('#approval-review-detail .month-sheet');
     await details.waitFor();

@@ -282,10 +282,33 @@ body:has(#logout[hidden]) .account-header { display:none; }
 }
 
 /* Scope, reports and approvals */
-:is(#manual-scope,#excel-ot,#approval-requests) > .account-grid, #calendar-scope {
-  grid-template-columns:minmax(0,2.6fr) minmax(94px,.65fr) minmax(120px,1fr);
+.ot-year { display:grid; gap:6px; min-width:0; margin-bottom:.8rem; }
+.account-card .ot-year label { margin:0; }
+.year-controls {
+  display:grid; grid-template-columns:44px minmax(0,1fr) 44px;
+  border-radius:9px; color:var(--ot-green); background:#f2f8f5;
 }
-#report-form .account-grid { grid-template-columns:88px 80px minmax(0,1.4fr) 165px minmax(185px,1fr); }
+.account-main .year-controls button {
+  display:grid; place-items:center; border-color:#bdcec9; color:inherit;
+  border-radius:9px 0 0 9px; padding:0; background:transparent;
+}
+.account-main .year-controls button:last-child { border-radius:0 9px 9px 0; }
+.account-main .year-controls button::before {
+  content:""; width:9px; height:9px; border:solid currentColor; border-width:0 2px 2px 0;
+  transform:translateX(2px) rotate(135deg);
+}
+.account-main .year-controls button:last-child::before { transform:translateX(-2px) rotate(-45deg); }
+.account-main .year-controls button:disabled { color:#93a8a0; opacity:1; }
+.account-card .year-controls select {
+  border-inline:0; border-radius:0; padding-inline:4px; text-align:center;
+  font-weight:600; font-size:16px; font-variant-numeric:tabular-nums; cursor:pointer;
+}
+.year-controls :focus-visible { z-index:1; }
+.account-grid:has(> .ot-year) select:is([name="month"],#approval-review-month) { padding-inline:3px; text-align:center; }
+:is(#manual-scope,#excel-ot,#approval-requests) > .account-grid, #calendar-scope {
+  grid-template-columns:minmax(0,2.6fr) minmax(162px,.65fr) minmax(104px,1fr);
+}
+#report-form .account-grid { grid-template-columns:162px 80px minmax(0,1.4fr) 165px minmax(185px,1fr); }
 #report-form .account-actions { margin-bottom:.6rem; }
 #report-form .report-status { margin-top:0; }
 #report-form[aria-busy] #report-status::before {
@@ -347,7 +370,7 @@ body:has(#logout[hidden]) .account-header { display:none; }
 .month-scroll { scroll-padding-inline-start:115px; }
 .month-actions output { display:inline-block; font-size:17px; }
 @media (max-width:1140px) {
-  #report-form .account-grid { grid-template-columns:1fr 1fr 2fr 2fr; gap:0 10px; }
+  #report-form .account-grid { grid-template-columns:162px 80px 2fr 2fr; gap:0 10px; }
   #report-form label:last-child { grid-column:1/-1; }
 }
 @media (max-width:700px) {
@@ -381,7 +404,10 @@ body:has(#logout[hidden]) .account-header { display:none; }
     grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px;
   }
   .account-grid > * { grid-column:1/-1; }
-  .account-grid > label:has(:is([name="year"],[name="month"],#approval-review-year,#approval-review-month)) { grid-column:auto; }
+  .account-grid:has(> .ot-year), #report-form .account-grid, :is(#manual-scope,#excel-ot,#approval-requests) > .account-grid, #calendar-scope {
+    grid-template-columns:minmax(158px,1.35fr) minmax(0,1fr);
+  }
+  .account-grid > .ot-year, .account-grid > label:has(:is([name="month"],#approval-review-month)) { grid-column:auto; }
   #report-form .account-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   #report-form button { gap:6px; padding:6px; }
   #report-form #report-attendance { grid-column:1/-1; }

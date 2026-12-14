@@ -1,3 +1,5 @@
+import { validUploadYear } from '../import/periods.mjs';
+import { renderYearPicker } from '../ui/ot-year.mjs';
 import { bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=5';
 import { option, projectOptions, table } from './ui.mjs';
 
@@ -54,7 +56,7 @@ export function renderProjectPermissions(state) {
 export function renderPeriodAdmin(state, managedProjects) {
   const codes = new Map(managedProjects.map(project => [project.id, project.code]));
   const projects = projectOptions(managedProjects);
-  const periodRows = state.periods.filter(period => codes.has(period.project_id)).map(period => [
+  const periodRows = state.periods.filter(period => validUploadYear(period.year) && codes.has(period.project_id)).map(period => [
     codes.get(period.project_id), period.month + '/' + period.year, period.is_open ? 'Mở' : 'Khóa', period.data_revision
   ]);
   return `
@@ -64,7 +66,7 @@ export function renderPeriodAdmin(state, managedProjects) {
       <form id="admin-period">
         <div class="account-grid">
           <label>Dự án<select name="project" required><option value="">Chọn dự án</option>${projects}</select></label>
-          <label>Năm<input type="number" name="year" min="2000" max="2100" value="${state.year}" required></label>
+          ${renderYearPicker('admin-year', state.year)}
           <label>Tháng<input type="number" name="month" min="1" max="12" value="${state.month}" required></label>
           <label>Trạng thái<select name="active"><option value="true">Mở kỳ</option><option value="false">Khóa kỳ</option></select></label>
         </div>

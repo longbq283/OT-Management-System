@@ -1,3 +1,4 @@
+import { renderYearPicker } from '../ui/ot-year.mjs';
 import { dateOf, dayTypes, defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid, weekdays } from './month-grid.js?v=9';
 import { esc, option, projectOptions } from './ui.mjs';
 
@@ -7,7 +8,7 @@ export function renderCalendar(state) {
     <h2 id="calendar-title">Lịch và kỳ nhập OT</h2>
     <form id="calendar-scope" class="account-grid">
       <label>Dự án<select name="project" required>${projectOptions(state.projects, project)}</select></label>
-      <label>Năm<input type="number" name="year" min="2000" max="2100" required value="${year}"></label>
+      ${renderYearPicker('calendar-year', year)}
       <label>Tháng<select name="month">${monthOptions(month)}</select></label>
     </form>
     <div id="calendar-content"></div>

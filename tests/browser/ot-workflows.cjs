@@ -106,6 +106,11 @@ async function main() {
     const member = await context.newPage();
     await member.goto(url+'#nhap-ot');
     await fits(member);
+    assert.deepEqual(await member.evaluate(async () => {
+      const { reviewRoute } = await import('./src/supabase/approvals.js');
+      return [2025,2026,2026.5,2100,2101].map(year =>
+        reviewRoute('#duyet-ot?project=p&group=1&months=10&year=' + year)?.year ?? null);
+    }), [null,2026,null,2100,null]);
     const password = member.locator('#login-password');
     await member.locator('#toggle-password').click();
     assert.equal(await password.getAttribute('type'),'text');
@@ -151,6 +156,12 @@ async function main() {
     await member.reload();
     await member.getByText('Có nháp chưa lưu').waitFor();
     assert.equal(await day.inputValue(),'0:30');
+    await member.locator('#manual-scope [data-year-step="1"]').tap();
+    await member.locator('#manual-ot').waitFor();
+    assert.equal(await member.locator('#manual-year').inputValue(),'2027');
+    assert.equal(await member.locator('#restore-draft').count(),0);
+    await member.locator('#manual-scope [data-year-step="-1"]').tap();
+    assert.equal(await member.locator('#manual-year').inputValue(),'2026');
     assert.ok(!calls.some(c=>c.endpoint.endsWith('ot_save_my_entry')));
     await member.locator('#restore-draft').click();
     assert.equal(await day.inputValue(),'1');
@@ -185,12 +196,12 @@ async function main() {
     await login(page,admin);
     await page.locator('[data-role=system]').click();
     for (const [year,month,days] of [[2026,2,28],[2028,2,29],[2026,12,31],[2026,11,30]]) {
-      await page.locator('#calendar-scope [name=year]').fill(String(year));
+      await page.locator('#calendar-scope [name=year]').selectOption(String(year));
       await page.locator('#calendar-scope [name=month]').selectOption(String(month));
       await fullMonth(page,'#calendar-days',days);
     }
     await page.setViewportSize({width:360,height:800});
-    await page.locator('#calendar-scope [name=year]').fill('2026');
+    await page.locator('#calendar-scope [name=year]').selectOption('2026');
     await page.locator('#calendar-scope [name=month]').selectOption('11');
     await page.getByText(/Trần OT chung của tất cả dự án/).click();
     await page.getByLabel('Trần chung ngày 1',{exact:true}).waitFor();
@@ -202,9 +213,25 @@ async function main() {
     await page.getByText(/Đã lưu trần OT chung/).waitFor();
     await page.locator('[data-pane=report]').click();
     const field=name=>page.locator('#report-form [name='+name+']');
-    await field('year').fill('20');
+    const years = await field('year').locator('option').evaluateAll(options => options.map(o => Number(o.value)));
+    assert.equal(new Set(years).size,75);
+    assert.equal(Math.min(...years),2026);
+    assert.equal(Math.max(...years),2100);
+    await field('year').selectOption('2026');
+    const previous = page.locator('#report-form [data-year-step="-1"]');
+    const next = page.locator('#report-form [data-year-step="1"]');
+    assert.ok(await previous.isDisabled());
+    await next.tap();
+    assert.equal(await field('year').inputValue(),'2027');
+    await waitReady(page);
+    assert.match(await page.locator('#report-status').innerText(),/2027/);
+    await field('year').selectOption('2100');
+    assert.ok(await next.isDisabled());
+    await field('year').selectOption('2027');
+    await previous.tap();
+    assert.equal(await field('year').inputValue(),'2026');
+    await field('month').fill('');
     assert.ok(await page.locator('#report-csv').isDisabled());
-    await field('year').fill('2026');
     await field('month').fill('11');
     await waitReady(page);
     for(const width of [360,390,1280]) {

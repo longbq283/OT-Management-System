@@ -1,3 +1,4 @@
+import { renderYearPicker } from '../ui/ot-year.mjs';
 import { draftStore } from './drafts.mjs';
 import { dailyQuota, draftPrompt, confirmOverlap } from './quota.js?v=2';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
@@ -13,7 +14,7 @@ function periodFields(state, selection = state) {
   return `<div class="account-grid">
     <label>Dự án<select name="project" required>${option('', 'Chọn dự án', selection.project)}
       ${projectOptions(selected, selection.project)}</select></label>
-    <label>Năm<input name="year" type="number" min="2026" max="2100" value="${Math.max(2026, selection.year)}" required></label>
+    ${renderYearPicker(state.role === 'system' ? 'excel-year' : 'manual-year', selection.year)}
     <label>Tháng<select name="month">${monthOptions(selection.month)}</select></label>
   </div>`;
 }
@@ -446,7 +447,7 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       if (picker.elements.project.value && !picker.checkValidity()) {
         requestId++;
         sheet.replaceChildren();
-        periodNotice.textContent = 'Nhập đủ năm từ 2026 đến 2100.';
+        periodNotice.textContent = 'Chọn năm OT từ 2026 đến 2100.';
         return;
       }
       const fields = new FormData(picker);
@@ -474,7 +475,6 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       }
     }
     picker.onchange = selectPeriod;
-    picker.elements.year.oninput = selectPeriod;
     picker.onsubmit = event => event.preventDefault();
     return selectPeriod;
   }
