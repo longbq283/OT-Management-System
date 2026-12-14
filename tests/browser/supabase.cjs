@@ -329,6 +329,14 @@ async function login(page, user) {
   await page.locator('#login button[type=submit]').click();
 }
 
+async function chooseAccount(form, query, expected) {
+  await form.locator('.person-field > button').click();
+  const search = form.locator('.person-field input');
+  await search.fill(query);
+  await form.getByRole('option').filter({hasText:expected}).click();
+  assert.ok(await search.isHidden());
+}
+
 async function fillPeriod(page, selector, project) {
   await page.locator(selector + ' [name=project]').selectOption(project);
   await page.locator(selector + ' [name=year]').fill('2026');
@@ -468,7 +476,8 @@ async function run() {
     assert.deepEqual(await operator.locator('#pane-management > section > h2').allTextContents(),
       ['Dự án và nhật ký', 'Quản lý người dùng', 'Phân quyền quản trị dự án']);
     assert.equal(await operator.locator('[data-pane=users], [data-pane=permissions]').count(), 0);
-    await operator.locator('#admin-profile [name=user]').selectOption(account.id);
+    await chooseAccount(operator.locator('#admin-profile'),account.email,account.full_name);
+    assert.equal(await operator.locator('#admin-profile [name=user]').inputValue(),account.id);
     await operator.getByRole('button', { name: 'Lưu và kích hoạt', exact: true }).click();
     await sleepUntilMessage(operator, 'Đã cập nhật duyệt tài khoản.');
     await operator.getByText('Thêm người dùng', { exact: true }).click();
@@ -498,6 +507,7 @@ async function run() {
 
     await operator.getByText('Phân công dự án', { exact: true }).click();
     const legacyAssignment = operator.locator('#admin-member');
+    await legacyAssignment.locator('summary').click();
     assert.equal(await legacyAssignment.locator('[data-member-search]').isVisible(), true);
     await legacyAssignment.locator('[name=project]').selectOption('pr-a');
     await legacyAssignment.locator('[data-member-search]').fill('can bo gia lap');
@@ -746,7 +756,8 @@ async function run() {
     await page.getByRole('button', { name: 'Thêm vào dự án', exact: true }).click();
     await sleepUntilMessage(page, 'Đã thêm thành viên vào dự án.');
     assert.ok(memberships.some(row => row.project_id === 'pr-a' && row.user_id === admin.id && row.active));
-    await page.locator('#team-remove [name=user]').selectOption(admin.id);
+    await chooseAccount(page.locator('#team-remove'),'quan tri gia lap',admin.full_name);
+    assert.equal(await page.locator('#team-remove [name=user]').inputValue(),admin.id);
     await page.getByRole('button', { name: 'Gỡ khỏi dự án', exact: true }).click();
     await sleepUntilMessage(page, 'Đã gỡ thành viên khỏi dự án.');
     assert.ok(memberships.some(row => row.project_id === 'pr-a' && row.user_id === admin.id && !row.active));
@@ -943,7 +954,8 @@ async function run() {
     assert.equal(await manager.getByText('Đã nhắc', {exact:true}).count(), 0);
     await manager.locator('[data-role=system]').click();
     await manager.locator('[data-pane=management]').click();
-    await manager.locator('#admin-account [name=user]').selectOption(joined.id);
+    await chooseAccount(manager.locator('#admin-account'),'chau nguyen',joined.employee_code);
+    assert.equal(await manager.locator('#admin-account [name=user]').inputValue(),joined.id);
     await manager.locator('#account-organization-unit').selectOption('Ban QLPTCB');
     await manager.getByRole('button',{name:'Lưu chỉnh sửa'}).click();
     await sleepUntilMessage(manager,'Đã lưu hồ sơ tài khoản.');
@@ -952,6 +964,7 @@ async function run() {
     await manager.getByText('Phân công dự án',{exact:true}).click();
     const assignment = manager.locator('#admin-member');
     await assignment.locator('[name=project]').selectOption('pr-b');
+    await assignment.locator('summary').click();
     const memberSearch = assignment.locator('[data-member-search]');
     await memberSearch.fill('nguyen minh chau');
     const chau = assignment.getByRole('checkbox',{name:/Nguyễn Minh Châu/});

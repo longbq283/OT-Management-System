@@ -1,5 +1,5 @@
-import { defaultLimit, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=8';
-import { bindMemberPicker, renderMemberPicker } from './member-picker.js';
+import { defaultLimit, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=9';
+import { bindAccountSearch, bindMemberPicker, renderMemberPicker } from './member-picker.js?v=4';
 import { esc, hours, option, projectOptions, table } from './ui.mjs?v=2';
 
 export const groupPane = '<section class="account-card" id="approval-groups"></section>';
@@ -56,8 +56,8 @@ export function mountApprovalGroups(target, state, { api,action,alive,notice }) 
           <label>Tên nhóm<input name="name" required maxlength="70" value="${esc(group?.name)}"></label>
           <label><input name="enabled" type="checkbox" ${group?.enabled !== false ? 'checked' : ''}> Yêu cầu trưởng nhóm duyệt OT</label>
           <div class="account-grid">
-            <label>Trưởng nhóm duyệt<select name="reviewer"><option value="">Chọn trưởng nhóm</option>${personOptions(group?.reviewer_id)}</select></label>
-            <label>Người duyệt thay<select name="backup"><option value="">Chọn nếu cần</option>${personOptions(group?.backup_id)}</select></label>
+            <select name="reviewer"><option value="">Chọn trưởng nhóm</option>${personOptions(group?.reviewer_id)}</select>
+            <select name="backup"><option value="">Không có người duyệt thay</option>${personOptions(group?.backup_id)}</select>
           </div>
           ${renderMemberPicker()}
           <button class="primary" type="submit">Lưu cấu hình</button>
@@ -87,6 +87,8 @@ export function mountApprovalGroups(target, state, { api,action,alive,notice }) 
       paint();
     };
     const form = target.querySelector('#approval-group-editor');
+    bindAccountSearch(form.elements.reviewer,'Trưởng nhóm duyệt');
+    bindAccountSearch(form.elements.backup,'Người duyệt thay');
     const people = eligible.map(item => ({...item, group_name:rows.find(row => row.id !== activeId && row.members.includes(item.user_id))?.name}));
     const picker = bindMemberPicker(form,people,(group?.members ?? []).filter(id => eligible.some(item => item.user_id === id)));
     form.onsubmit = event => {

@@ -1,4 +1,4 @@
-import { durationValue } from './month-grid.js?v=7';
+import { durationValue } from './month-grid.js?v=9';
 import { esc, hours, table } from './ui.mjs';
 
 export function dailyQuota(snapshot, scope, projects, count) {

@@ -1,10 +1,10 @@
 import { draftStore } from './drafts.mjs';
-import { dailyQuota, draftPrompt, confirmOverlap } from './quota.js';
+import { dailyQuota, draftPrompt, confirmOverlap } from './quota.js?v=2';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { readExcel } from '../import/reader.mjs';
 import { cellText, colName, detectPeriod, detectTemplate, FIELD_LABELS, previewSheet } from '../import/engine.mjs';
 import { fromDatabase, periodKey, prepareRows } from './records.mjs';
-import { defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=8';
+import { defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=9';
 import { buildOTReport } from '../domain/reports.mjs';
 import { esc, hours, option, projectOptions, table } from './ui.mjs?v=2';
 

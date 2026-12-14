@@ -1,14 +1,15 @@
+import { bindAccountSearch } from './member-picker.js?v=4';
 import { icon } from './icons.mjs';
 import { draftStore } from './drafts.mjs';
-import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=5';
-import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=12';
-import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=10';
-import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=9';
-import { defaultLimit, durationMinutes, durationValue, jumpToDay } from './month-grid.js?v=8';
+import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=6';
+import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=13';
+import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=11';
+import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=10';
+import { defaultLimit, durationMinutes, durationValue, jumpToDay } from './month-grid.js?v=9';
 import { bindMigration } from './migration.js?v=8';
 import { fromDatabase, periodKey } from './records.mjs';
-import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, reportResults, renderReportGroups } from './report.js?v=13';
-import { bindUpload, renderUpload } from './upload.js?v=15';
+import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, reportResults, renderReportGroups } from './report.js?v=14';
+import { bindUpload, renderUpload } from './upload.js?v=16';
 import { download, option } from './ui.mjs';
 
 const roleNames = { system: 'Quản trị hệ thống', project: 'Quản trị dự án', member: 'Thành viên' };
@@ -278,7 +279,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
               if (item) detail.innerHTML = renderApprovalDetail(item, item.year, item.month);
             };
             detail.textContent = rows.length ? '' : 'Không còn bảng OT chờ duyệt trong nhóm này.';
-            if (rows.length) select.onchange();
+            if (rows.length) select.dispatchEvent(new Event('change'));
             dialog.showModal();
             dialog.addEventListener('close', () => button.focus(), { once:true });
           } catch (error) {
@@ -388,6 +389,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
           form.querySelector('#report-xlsx').onclick = () => start(() => exportXlsx(snapshot, current));
           form.querySelector('#report-csv').onclick = () => start(() => exportCsv(report));
           if (!member) {
+            bindAccountSearch(results.querySelector('#report-pending-picker select'),'Bảng chấm');
             bindApprovalActions(results, groups ?? [], scope, notice);
             form.querySelector('#report-attendance').onclick = () => signing && start(async () => {
               const { year, month } = filters;

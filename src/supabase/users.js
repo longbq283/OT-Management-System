@@ -1,4 +1,4 @@
-import { bindMemberPicker, bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=3';
+import { bindAccountSearch, bindMemberPicker, bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=4';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=15';
 import { esc, option, projectOptions, table } from './ui.mjs';
@@ -82,16 +82,16 @@ function bindProvisionForm(form, { action, api, alive, notice, refresh, projectR
 export function renderUsers(state) {
   const managed = Boolean(state.approvalAccess);
   const people = state.profiles.filter(profile => profile.role === 'user' && !profile.deleted_at);
-  const accounts = people.map(profile => option(profile.id, profile.full_name + ' · ' + profile.email)).join('');
+  const accounts = people.map(profile => option(profile.id, [profile.full_name,profile.employee_code || profile.requested_employee_code,profile.email].filter(Boolean).join(' · '))).join('');
   const person = id => state.profiles.find(profile => profile.id === id)?.full_name || id;
   const project = id => state.projects.find(item => item.id === id)?.code || id;
   const updated = state.invitations !== null;
   const invitationManagement = state.invitations?.length ? `
     ${table(['Chờ kích hoạt', 'Họ tên', 'Mã cán bộ'], state.invitations.map(item => [item.email, item.full_name, item.employee_code]))}
     <form id="cancel-invitation" class="month-actions">
-      <label>Tài khoản chờ kích hoạt cần hủy<select name="email" required>
-        <option value="">Chọn email</option>${state.invitations.map(item => option(item.email, item.email)).join('')}
-      </select></label>
+      <select name="email" required>
+        <option value="">Chọn email</option>${state.invitations.map(item => option(item.email, [item.full_name,item.employee_code,item.email].filter(Boolean).join(' · '))).join('')}
+      </select>
       <button>Hủy kích hoạt</button>
     </form>` : '';
   return `<section class="account-card">
@@ -103,7 +103,7 @@ export function renderUsers(state) {
     ${managed && people.length ? `<details open><summary>Chỉnh sửa và quản lý tài khoản</summary>
       <form id="admin-account">
         <div class="account-grid">
-          <label>Tài khoản<select name="user" required><option value="">Chọn tài khoản</option>${accounts}</select></label>
+          <select name="user" required><option value="">Chọn tài khoản</option>${accounts}</select>
           <label>Họ tên<input name="fullName" required maxlength="200"></label>
           <label>Mã cán bộ<input name="code" required inputmode="numeric" maxlength="8" pattern="[0-9]{1,8}"></label>
           <label>Email BIDV<input name="email" type="email" readonly></label>
@@ -118,7 +118,7 @@ export function renderUsers(state) {
       </form></details>` : people.length ? `<details open><summary>Chỉnh sửa và duyệt tài khoản</summary>
       <form id="admin-profile">
         <div class="account-grid">
-          <label>Tài khoản<select name="user" required><option value="">Chọn tài khoản</option>${accounts}</select></label>
+          <select name="user" required><option value="">Chọn tài khoản</option>${accounts}</select>
           <label>Họ tên<input name="fullName" maxlength="200" required ${updated ? '' : 'readonly'}></label>
           <label>Mã cán bộ<input name="code" inputmode="numeric" maxlength="8" pattern="[0-9]{1,8}"></label>
         </div>
@@ -138,7 +138,7 @@ export function renderUsers(state) {
           <label>Dự án<select name="project" required><option value="">Chọn dự án</option>${projectOptions(state.projects)}</select></label>
           <label>Thao tác<select name="active"><option value="true">Thêm vào dự án</option><option value="false">Gỡ khỏi dự án</option></select></label>
         </div>
-        ${renderMemberPicker({ accounts: true, inline: true })}
+        ${renderMemberPicker({ accounts: true })}
         <button class="primary">Lưu phân công</button>
       </form>
     </details>
@@ -158,7 +158,7 @@ function bindAccountEditor(root,state,{ action,api,refresh,alive,notice }) {
     form.elements.fullName.value = selected?.full_name ?? '';
     form.elements.code.value = selected?.employee_code || selected?.requested_employee_code || '';
     form.elements.email.value = selected?.email ?? '';
-    for (const button of form.querySelectorAll('button')) button.disabled = !selected;
+    for (const button of form.querySelectorAll('.account-actions button')) button.disabled = !selected;
     reset.disabled = !selected || selected.status === 'disabled';
     lock.disabled = !selected || selected.status === 'pending';
     lock.textContent = selected?.status === 'disabled' ? 'Mở khóa tài khoản' : 'Tạm khóa tài khoản';
@@ -202,6 +202,10 @@ function bindAccountEditor(root,state,{ action,api,refresh,alive,notice }) {
 }
 
 export function bindUsers(root, state, { submit, action, api, refresh, alive, notice }) {
+  const account = root.querySelector('#admin-account [name=user], #admin-profile [name=user]');
+  if (account) bindAccountSearch(account,'Tài khoản',true);
+  const invitation = root.querySelector('#cancel-invitation [name=email]');
+  if (invitation) bindAccountSearch(invitation,'Tài khoản chờ kích hoạt cần hủy',true);
   bindAccountEditor(root,state,{action,api,refresh,alive,notice});
   const form = root.querySelector('#admin-profile');
   const updated = state.invitations !== null;
@@ -292,8 +296,8 @@ export function bindProjectMembers(root, state, { action, api, alive, notice, ex
       </form>
       ${renderProvisionSection('team-activation', state.projects)}
       ${rows.length ? `<form id="team-remove" class="month-actions">
-        <label>Thành viên cần gỡ<select name="user" required><option value="">Chọn thành viên</option>
-        ${rows.map(item => option(item.user_id, item.employee_code + ' · ' + item.full_name)).join('')}</select></label>
+        <select name="user" required><option value="">Chọn thành viên</option>
+        ${rows.map(item => option(item.user_id, item.employee_code + ' · ' + item.full_name)).join('')}</select>
         <button>Gỡ khỏi dự án</button>
       </form>` : ''}`;
     bindProvisionForm(roster.querySelector('#team-activation'), { action, api, alive, notice, refresh:load, projectRequired:true });
@@ -313,6 +317,7 @@ export function bindProjectMembers(root, state, { action, api, alive, notice, ex
       });
     };
     const remove = roster.querySelector('#team-remove');
+    if (remove) bindAccountSearch(remove.elements.user,'Thành viên cần gỡ');
     if (remove) remove.onsubmit = event => {
       event.preventDefault();
       const user = new FormData(event.currentTarget).get('user');

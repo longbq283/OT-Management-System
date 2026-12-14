@@ -14,6 +14,29 @@ const fits = async page => assert.ok(await page.evaluate(() =>
     .every(d => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= innerWidth)));
 const waitReady = page => page.locator('#report-csv:enabled').waitFor();
 
+async function fullMonth(page, selector, count) {
+  const sheet = page.locator(selector+' .month-scroll');
+  assert.equal(await sheet.locator('thead th[data-day-type]').count(),count);
+  for (const width of [701,768,1024,1280,1366,1440,1680,1920]) {
+    await page.setViewportSize({width,height:900});
+    await fits(page);
+    assert.ok(await sheet.evaluate(view => {
+      const bounds = view.getBoundingClientRect();
+      const cells = [...view.querySelectorAll('th,td')];
+      const days = [...view.querySelectorAll('thead th[data-day-type]')];
+      const lines = new Set(days.map(day => day.getBoundingClientRect().top));
+      return lines.size === (view.clientWidth > 1320 ? 1 : 2)
+        && view.scrollWidth <= view.clientWidth + 1 && view.scrollHeight <= view.clientHeight + 1
+        && cells.every(cell => {
+          const rect = cell.getBoundingClientRect();
+          return rect.width > 30 && rect.left >= bounds.left && rect.right <= bounds.right + 1
+            && rect.bottom <= bounds.bottom + 1 && rect.top >= bounds.top;
+        }) && [...view.querySelectorAll('tbody tr')].every(row => days.every((day,i) =>
+          Math.abs(day.getBoundingClientRect().left - row.cells[i+1].getBoundingClientRect().left)<1));
+    }), selector + ' · ' + count + ' days at ' + width);
+  }
+}
+
 async function main() {
   enableApprovals();
   Object.assign(account,{status:'active',employee_code:'00000023'});
@@ -46,6 +69,14 @@ async function main() {
       const endpoint = new URL(route.request().url()).pathname;
       const body = route.request().postDataJSON();
       const send = (json,status=200) => route.fulfill({json,status,headers:{'access-control-allow-origin':'*'}});
+      if (endpoint.endsWith('ot_project_candidates')) {
+        const people = Array.from({length:502},(_,i)=>({
+          user_id:body.p_project+'-'+i, employee_code:String(10000000+i),
+          full_name:i<2 ? 'Đặng Thị Ánh' : 'Thành viên '+i, assigned:i!==500,
+          organization_unit:i===501?'Khác':'Ban QLPTCB'
+        }));
+        return send(people);
+      }
       if (endpoint.endsWith('ot_report_approval_groups')) {
         if (fail) { fail = false; return send({code:'TEST'},500); }
         if (slow && body.p_projects.length===1) await new Promise(r=>setTimeout(r,body.p_projects[0]==='pr-a'?800:200));
@@ -88,11 +119,12 @@ async function main() {
     const save = member.locator('#manual-ot button[type=submit]');
     await member.locator('#quota-summary').getByText(/Hết hạn mức/).waitFor();
     await member.locator('#manual-unit').selectOption('Ban QLPTCB');
-    // Jump in both orientations, keeping the same input and draft.
+    await fullMonth(member,'#manual-sheet',30);
+    // Jump on phones and rotate into full-month mode without losing the draft.
     const last = member.getByLabel('Giờ OT ngày 30',{exact:true});
     for (const [width,height] of [[320,640],[844,390],[1280,844],[390,844]]) {
       await member.setViewportSize({width,height});
-      await member.locator('#manual-sheet [data-jump="29"]').click();
+      if (width <= 700) await member.locator('#manual-sheet [data-jump="29"]').click();
       await fits(member);
       assert.ok(await last.evaluate(input => {
         const view = input.closest('.month-scroll');
@@ -152,9 +184,18 @@ async function main() {
     await page.goto(url);
     await login(page,admin);
     await page.locator('[data-role=system]').click();
+    for (const [year,month,days] of [[2026,2,28],[2028,2,29],[2026,12,31],[2026,11,30]]) {
+      await page.locator('#calendar-scope [name=year]').fill(String(year));
+      await page.locator('#calendar-scope [name=month]').selectOption(String(month));
+      await fullMonth(page,'#calendar-days',days);
+    }
+    await page.setViewportSize({width:360,height:800});
     await page.locator('#calendar-scope [name=year]').fill('2026');
     await page.locator('#calendar-scope [name=month]').selectOption('11');
     await page.getByText(/Trần OT chung của tất cả dự án/).click();
+    await page.getByLabel('Trần chung ngày 1',{exact:true}).waitFor();
+    await fullMonth(page,'.caps-content',30);
+    await page.setViewportSize({width:360,height:800});
     await page.getByLabel('Trần chung ngày 1',{exact:true}).fill('8');
     await page.getByLabel(/Tôi xác nhận áp dụng trần này/).check();
     await page.getByText('Lưu trần chung',{exact:true}).click();
@@ -213,6 +254,16 @@ async function main() {
       await view.click();
       await page.locator('#report-pending-detail[open]').waitFor();
       await fits(page);
+      const picker = page.locator('#report-pending-picker');
+      await picker.locator('.person-field > button').tap();
+      const search = picker.getByRole('combobox');
+      await search.fill('can bo 2');
+      await search.press('Enter');
+      assert.match(await page.locator('#report-pending-content h3').first().innerText(), /Cán bộ 2/);
+      if (width > 700) {
+        const grid = page.locator('#report-pending-detail .month-scroll');
+        assert.ok(await grid.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+      }
       if (width <= 390) {
         const dialog = page.locator('#report-pending-detail');
         await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);
@@ -222,6 +273,18 @@ async function main() {
       } else await page.keyboard.press('Escape');
       await page.waitForFunction(()=>document.activeElement.hasAttribute('data-view-pending'));
     }
+    // The export warning and report share one detail dialog.
+    for (let i=0;i<2;i++) {
+      await page.locator('#report-csv').click();
+      const warning = page.locator('#report-export-confirm');
+      await warning.locator('[data-view-pending]').click();
+      const detail = page.locator('#report-pending-detail[open]');
+      await detail.waitFor();
+      assert.equal(await detail.locator('.person-field').count(),1);
+      assert.match(await detail.locator('.person-field button').innerText(),/Cán bộ 1/);
+      await detail.locator('.pending-heading button').click();
+      await warning.locator('button[value=cancel]').click();
+    }
     for (const [result,message] of [[{sent:1},'Gmail đã chấp nhận'],[{skipped:2},'Bỏ qua do trùng'],
       [{failed:1},'Gửi thất bại'],[{unknown:1},'Chưa rõ kết quả']]) {
       mail = result;
@@ -229,6 +292,43 @@ async function main() {
       await page.locator('#report-results > section [data-delivery]').filter({hasText:message}).waitFor();
     }
     console.log('PASS filters, stale, error retry, focus, CSV, XLSX, pending detail 320/360/390/768/1280');
+
+    for (const [role,width] of [['system',1440],['project',360]]) {
+      await page.setViewportSize({width,height:844});
+      if (role==='project') await page.locator('[data-role=project]').click();
+      await page.locator('[data-pane=groups]').click();
+      const form = page.locator('#approval-group-editor');
+      const primary = form.locator('.person-field').first();
+      const backup = form.locator('.person-field').last();
+      await primary.locator('button').tap();
+      const find = primary.getByRole('combobox');
+      await fits(page);
+      assert.equal(await primary.getByRole('option').count(),500);
+      await find.fill('dang thi anh');
+      assert.equal(await primary.getByRole('option').count(),2);
+      if (process.env.OT_UI) await page.screenshot({path:process.env.OT_UI+'/picker-'+width+'.png'});
+      await find.press('ArrowDown');
+      await find.press('Enter');
+      assert.equal(await form.locator('[name=reviewer]').inputValue(),'pr-a-1');
+      await primary.locator('button').tap();
+      await find.fill('10000501');
+      await primary.getByText('Không tìm thấy kết quả phù hợp.').waitFor();
+      await find.press('Escape');
+      assert.equal(await form.locator('[name=reviewer]').inputValue(),'pr-a-1');
+      await backup.locator('button').tap();
+      await backup.getByRole('combobox').fill('10000499');
+      await backup.getByRole('option').tap();
+      assert.equal(await form.locator('[name=backup]').inputValue(),'pr-a-499');
+      await backup.locator('button').tap();
+      await backup.getByRole('option').first().tap();
+      assert.equal(await form.locator('[name=backup]').inputValue(),'');
+      if (role==='system') {
+        await page.locator('#approval-group-project').selectOption('pr-b');
+        await page.waitForFunction(()=>document.querySelector('[name=reviewer] option:last-child')?.value==='pr-b-499');
+        assert.equal(await form.locator('[name=reviewer]').inputValue(),'');
+      }
+    }
+    console.log('PASS system and project reviewer search, 500 eligible, duplicates, accent folding, escape, backup, scope reset');
 
     const reviewer=await context.newPage();
     await reviewer.goto(url+review+'&request=1');

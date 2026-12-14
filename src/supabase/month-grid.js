@@ -35,6 +35,7 @@ export function monthLegend() {
 }
 
 export function renderMonthGrid(year, month, days, { label, rows }) {
+  const secondHalf = i => i >= Math.ceil(days.length / 2) ? ' class="later-days"' : '';
   const today = new Date();
   const currentDay = year === today.getFullYear() && month === today.getMonth() + 1 ? today.getDate() : 0;
   const ranges = days.filter((_, i) => i % 7 === 0).map((_, i) => {
@@ -47,13 +48,13 @@ export function renderMonthGrid(year, month, days, { label, rows }) {
     ${currentDay ? `<button type="button" data-jump="${currentDay}">Hôm nay</button>` : ''}
   </div>
   <div class="month-scroll" tabindex="0" role="region" aria-label="${esc(label)}">
-    <table class="month-sheet">
-      <thead><tr><th scope="col">Ngày</th>${days.map((type, i) => {
+    <table class="month-sheet" data-days="${days.length}">
+      <thead><tr data-heading="Ngày"><th scope="col">Ngày</th>${days.map((type, i) => {
         const weekday = weekdayByDate[dateOf(year, month, i + 1).getUTCDay()];
-        return `<th scope="col" ${currentDay === i+1 ? 'aria-current="date"' : ''} data-day-type="${esc(type)}"><strong>${i + 1}</strong><small>${weekday}</small></th>`;
+        return `<th scope="col"${secondHalf(i)} ${currentDay === i+1 ? 'aria-current="date"' : ''} data-day-type="${esc(type)}"><strong>${i + 1}</strong><small>${weekday}</small></th>`;
       }).join('')}</tr></thead>
-      <tbody>${rows.map(row => `<tr><th scope="row">${esc(row.label)}</th>${days.map((type, i) =>
-        `<td data-day-type="${esc(type)}">${row.cell(type, i + 1)}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tbody>${rows.map(row => `<tr data-heading="${esc(row.label)}"><th scope="row">${esc(row.label)}</th>${days.map((type, i) =>
+        `<td${secondHalf(i)} data-day-type="${esc(type)}">${row.cell(type, i + 1)}</td>`).join('')}</tr>`).join('')}</tbody>
     </table>
   </div>`;
 }

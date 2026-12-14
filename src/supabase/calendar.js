@@ -1,4 +1,4 @@
-import { dateOf, dayTypes, defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid, weekdays } from './month-grid.js?v=8';
+import { dateOf, dayTypes, defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid, weekdays } from './month-grid.js?v=9';
 import { esc, option, projectOptions } from './ui.mjs';
 
 export function renderCalendar(state) {

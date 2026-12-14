@@ -104,8 +104,7 @@
 .member-picker-selection { margin-top:.6rem; }
 .project-account-picker { border:1px solid var(--ot-line); border-radius:.55rem; padding:.65rem .8rem; }
 .project-account-picker [data-picked-count] { color:#456256; font-weight:500; }
-fieldset.project-account-picker { min-inline-size:0; margin:.5rem 0 .75rem; overflow-wrap:anywhere; }
-.project-account-picker legend { padding:0 .3rem; color:var(--ot-green); font-weight:600; }
+
 .provision-projects { min-width:0; margin:.65rem 0 .9rem; padding:0; border:0; }
 .provision-projects legend { padding:0; margin-bottom:.4rem; font-weight:650; }
 .provision-projects [data-project-count] { margin-left:.45rem; font-size:.86rem; font-weight:400; }
@@ -177,7 +176,7 @@ body {
 }
 .account-header { background:white; border-bottom:1px solid var(--ot-line); }
 .account-header-inner, .account-main {
-  width:min(1560px, calc(100% - 2 * var(--gutter)));
+  width:min(1820px, calc(100% - 2 * var(--gutter)));
   margin-inline:auto;
 }
 .account-header-inner, .account-brand, .account-header-actions button, #report-form button,
@@ -483,3 +482,92 @@ body:has(#logout[hidden]) .account-header { display:none; }
     box-shadow:0 -4px 20px #102e2510; padding:6px 5px calc(6px + env(safe-area-inset-bottom));
   }
 }
+
+/* Searchable account selectors */
+.person-field { position:relative; min-width:0; margin-bottom:12px; align-self:start; }
+.account-card .person-field label { margin-bottom:6px; }
+.account-main .person-field > button, .account-main .member-picker summary {
+  display:flex; align-items:center; justify-content:space-between; text-align:left;
+  gap:10px; width:100%; min-height:44px; padding:9px 12px; font-weight:500;
+  border:1px solid #bdcec9; border-radius:9px; color:var(--ot-ink); overflow-wrap:anywhere;
+}
+.account-main .person-field > button.empty { color:#536c64; }
+.person-field > button::after, .member-picker summary::after {
+  content:""; flex:none; width:7px; height:7px; border:solid var(--ot-green); border-width:0 2px 2px 0;
+  transform:rotate(45deg); margin:-4px 2px 0 0;
+}
+.person-field > button[aria-expanded=true]::after, .member-picker[open] summary::after { transform:rotate(225deg); margin-top:3px; }
+.account-main .person-field > button[aria-expanded=true], .member-picker[open] summary {
+  border-color:var(--ot-green); background:#eff8f4;
+}
+.person-panel {
+  position:absolute; top:calc(100% + 4px); left:0; z-index:4; width:100%;
+  border:1px solid #b7cdc3; border-radius:12px; background:white; padding:8px;
+  box-shadow:0 10px 32px #133e3326; scroll-margin-block:12px;
+}
+.person-options { max-height:min(256px,35dvh); overflow-y:auto; overscroll-behavior:contain; margin-top:6px; }
+.person-options [role=option] { display:flex; align-items:center; gap:8px; min-height:44px; padding:9px; cursor:pointer; border-radius:6px; }
+.person-options [aria-selected=true] { font-weight:600; color:var(--ot-green); }
+.person-options [aria-selected=true]::after { content:"✓"; margin-left:auto; }
+.person-options .highlighted { background:#e5f3eb; box-shadow:inset 3px 0 var(--ot-green); }
+.person-options [role=option]:hover { background:#f0f6f2; }
+.person-panel small:not(:empty) { display:block; padding:10px; font-size:14px; }
+.account-main .member-picker { border:0; padding:0; }
+.member-picker summary::-webkit-details-marker { display:none; }
+.member-picker summary [data-picked-count] { margin-left:auto; color:var(--ot-green); }
+.member-picker-options input { align-self:center; }
+.member-picker-options label:has(:checked) { background:#e4f3eb; }
+.member-picker .member-picker-options label { min-height:44px; border-radius:7px; cursor:pointer; }
+#admin-account .person-field, #admin-profile .person-field { grid-column:1/-1; }
+#report-pending-picker .person-panel { position:relative; top:6px; }
+@media (max-width:700px) {
+  .person-panel { position:relative; top:4px; box-shadow:0 2px 6px #133e330d; }
+  .account-main .person-field > button { font-size:16px; }
+}
+
+/* One set of fields, with a second band when a whole month would squeeze the times. */
+@media (min-width:701px) {
+  .month-jumps { display:none; }
+  .account-main .month-scroll { container-type:inline-size; scroll-padding:0; }
+  .account-main .month-sheet { table-layout:fixed; }
+  .account-main .month-sheet :is(th,td) { min-width:0; padding:4px 1px; }
+  .account-main .month-sheet th:first-child { position:static; width:104px; min-width:0; padding:6px 9px; }
+  .account-main .month-sheet :is(input,select) { font-size:13px; width:100%; min-width:0; }
+  .account-main .month-sheet select { appearance:none; text-align-last:center; }
+  .account-main .month-sheet .approval-logged { padding-inline:0; }
+  @container (max-width: 1320px) {
+    .account-main .month-sheet {
+      --columns:16;
+      display:grid; grid-template-columns:96px repeat(var(--columns),minmax(0,1fr));
+      grid-template-rows:auto auto auto auto auto 10px;
+      background:#f3f7f5;
+    }
+    .account-main .month-sheet:is([data-days="29"],[data-days="30"]) { --columns:15; }
+    .account-main .month-sheet[data-days="28"] { --columns:14; }
+    .month-sheet :is(thead,tbody,tr) { display:contents; }
+    .month-sheet thead tr { --line:1; }
+    .month-sheet tbody tr:nth-child(1) { --line:2; }
+    .month-sheet tbody tr:nth-child(2) { --line:3; }
+    .month-sheet tbody tr:nth-child(3) { --line:4; }
+    .month-sheet tbody tr:nth-child(4) { --line:5; }
+    .month-sheet :is(th,td) { grid-row:var(--line); display:grid; place-items:center; }
+    .month-sheet .later-days { grid-row:calc(var(--line) + 6); }
+    .month-sheet tr::after { content:attr(data-heading); grid-row:calc(var(--line) + 6); }
+    .account-main .month-sheet th:first-child, .month-sheet tr::after {
+      grid-column:1; display:flex; align-items:center; width:auto; padding:6px;
+      border-right:1px solid #ccddd3; border-bottom:1px solid #dce7e1;
+      white-space:normal; background:#e4eee6; box-shadow:none;
+      font-size:13px; font-weight:700; color:#38564a;
+    }
+    .month-sheet thead tr::after, .month-sheet thead .later-days { border-top:1px solid #d0e0d8; }
+    .account-main .month-sheet :is(input,select) { font-size:clamp(12px,1.7cqw,15px); }
+  }
+  @container (max-width:760px) {
+    .account-main .month-sheet { grid-template-columns:75px repeat(var(--columns),minmax(0,1fr)); }
+    .account-main .month-sheet :is(th,td), .account-main .month-sheet tr::after { font-size:12px; padding-inline:1px; }
+  }
+}
+
+/* Keep editors within reach even with a large roster. */
+#pane-management .table-wrap, #team-roster > .table-wrap { max-height:min(40dvh,360px); }
+#pane-management .table-wrap th, #team-roster > .table-wrap th { position:sticky; top:0; }

@@ -50,7 +50,7 @@ export function reportResults(state, report, groups) {
         <h3 id="report-pending-title">Bảng OT chờ duyệt</h3>
         <form method="dialog"><button autofocus>Đóng</button></form>
       </div>
-      <label id="report-pending-picker">Bảng chấm<select aria-label="Bảng OT chờ duyệt"></select></label>
+      <div id="report-pending-picker"><select aria-label="Bảng OT chờ duyệt"></select></div>
       <div id="report-pending-content"></div>
     </dialog>
     <dialog id="report-export-confirm" aria-labelledby="report-export-title">
