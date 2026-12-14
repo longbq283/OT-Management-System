@@ -1,7 +1,8 @@
+import { icon } from './icons.mjs';
 import { buildOTReport } from '../domain/reports.mjs';
 import { createOTWorkbook, loadSheetJS } from '../reports/excel-export.mjs';
 import { createAttendanceFile } from '../reports/attendance.mjs';
-import { download, esc, hours, option, projectOptions, table } from './ui.mjs';
+import { download, esc, hours, option, projectOptions, table } from './ui.mjs?v=2';
 
 export function renderReport(state) {
   return `<section class="account-card">
@@ -17,10 +18,10 @@ export function renderReport(state) {
       <div class="report-status"><strong id="report-status" role="status"></strong>
         <button type="button" id="report-retry" hidden>Tải lại</button></div>
       <div class="account-actions">
-        <button type="button" id="report-xlsx" disabled>Xuất Excel</button>
-        <button type="button" id="report-csv" disabled>Xuất CSV</button>
+        <button type="button" id="report-xlsx" class="primary" disabled>${icon("backup")}Xuất Excel</button>
+        <button type="button" id="report-csv" disabled>${icon("backup")}Xuất CSV</button>
         ${state.role !== 'member' ? `<button type="button" id="report-attendance" aria-describedby="report-attendance-scope"
-          disabled>Xuất bảng trình ký</button>` : ''}
+          disabled>${icon("review")}Xuất bảng trình ký</button>` : ''}
       </div>
       ${state.role !== 'member' ? '<p class="account-muted" id="report-attendance-scope" aria-live="polite"></p>' : ''}
     </form>
@@ -32,15 +33,23 @@ export function reportResults(state, report, groups) {
   const project = id => state.projects.find(item => item.id === id)?.code || id;
   const annual = state.reportMode === 'yearly';
   const matches = new Set(report.rows.map(row => row.employeeId));
-  return `${state.role !== 'member' ? `<section aria-labelledby="report-groups-title">
-      <h3 id="report-groups-title">Nhóm duyệt OT · ${annual ? 'Năm ' + state.year : 'Tháng ' + state.month + '/' + state.year}</h3>
+  const pending = groups?.reduce((sum, group) => sum + group.pending, 0);
+  return `<div class="report-metrics">
+      <p>${icon('time')}Tổng OT theo bộ lọc: <strong>${hours(report.totalMinutes)} giờ</strong></p>
+      <button type="button" data-report-jump="report-staff-title">${icon('groups')}Theo bộ lọc<strong>${report.employeeCount} cán bộ</strong></button>
+      ${state.role !== 'member' && pending != null ? `<button type="button" data-report-jump="report-groups-title" class="${pending ? 'has-pending' : ''}">${icon('review')}Chờ duyệt cả kỳ<strong>${pending} bảng</strong></button>` : ''}
+    </div>
+    ${state.role !== 'member' ? `<section aria-labelledby="report-groups-title">
+      <h3 id="report-groups-title" tabindex="-1">Nhóm duyệt OT · ${annual ? 'Năm ' + state.year : 'Tháng ' + state.month + '/' + state.year}</h3>
       ${state.query ? '<p class="account-muted">Tìm kiếm lọc danh sách cán bộ và tệp xuất. Số bảng chờ và lời nhắc áp dụng cho cả nhóm trong kỳ.</p>' : ''}
       ${groups === null ? '<p>Cần áp dụng migration nhắc duyệt trong Supabase để xem nhóm và kiểm tra bảng chờ duyệt.</p>'
         : renderReportGroups(state.projects, groups)}
     </section>
     <dialog id="report-pending-detail" aria-labelledby="report-pending-title">
-      <h3 id="report-pending-title">Bảng OT chờ duyệt</h3>
-      <form method="dialog" class="account-actions"><button autofocus>Đóng</button></form>
+      <div class="pending-heading">
+        <h3 id="report-pending-title">Bảng OT chờ duyệt</h3>
+        <form method="dialog"><button autofocus>Đóng</button></form>
+      </div>
       <label id="report-pending-picker">Bảng chấm<select aria-label="Bảng OT chờ duyệt"></select></label>
       <div id="report-pending-content"></div>
     </dialog>
@@ -53,7 +62,7 @@ export function reportResults(state, report, groups) {
         <button value="cancel" autofocus>Quay lại</button><button value="export">Tiếp tục xuất</button>
       </form>
     </dialog>` : ''}
-    <p>Tổng OT theo bộ lọc: <strong>${hours(report.totalMinutes)} giờ</strong> · ${report.employeeCount} cán bộ</p>
+    <h3 id="report-staff-title" tabindex="-1">Chi tiết theo cán bộ</h3>
     ${table(['Mã cán bộ', 'Họ tên', 'Đơn vị (Ban/TT)', 'NT (giờ)', 'NN gồm L (giờ)', 'OT bộ lọc (giờ)', 'OT mọi dự án (giờ)', 'Còn hạn mức năm (giờ)'],
       report.rows.map(row => [row.employeeId, row.name, row.unit, row.unclassifiedMinutes ? '—' : hours(row.ntMinutes),
         row.unclassifiedMinutes ? '—' : hours(row.nnMinutes), hours(row.totalMinutes), hours(row.globalPeriodMinutes),
@@ -87,10 +96,10 @@ export function renderReportGroups(projects, groups) {
     <div class="table-wrap group-list"><table><thead><tr>
       <th scope="col">Dự án</th><th scope="col">Nhóm</th><th scope="col">Người duyệt chính</th>
       <th scope="col">Người duyệt thay</th><th scope="col">Chờ duyệt</th><th scope="col">Nhắc duyệt</th>
-    </tr></thead><tbody>${groups.map(group => `<tr>
+    </tr></thead><tbody>${[...groups].sort((a,b) => b.pending - a.pending).map(group => `<tr>
       <td data-label="Dự án">${esc(projects.find(project => project.id === group.project_id)?.code)}</td>
       <td data-label="Nhóm">${esc(group.name)}</td><td data-label="Duyệt chính">${esc(group.reviewer || '—')}</td><td data-label="Duyệt thay">${esc(group.backup || '—')}</td>
-      <td data-label="Chờ duyệt">${group.pending}</td>
+      <td data-label="Chờ duyệt"><span class="period-status" data-open="${!group.pending}">${group.pending}</span></td>
       <td>${group.pending ? `<button type="button" data-remind-group="${esc(group.id)}"
         aria-label="Nhắc duyệt nhóm ${esc(group.name)}">Nhắc duyệt</button>
         <button type="button" data-view-pending="${esc(group.id)}"

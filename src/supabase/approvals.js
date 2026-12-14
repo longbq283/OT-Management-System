@@ -1,6 +1,6 @@
-import { defaultLimit, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=7';
+import { defaultLimit, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=8';
 import { bindMemberPicker, renderMemberPicker } from './member-picker.js';
-import { esc, hours, option, projectOptions, table } from './ui.mjs';
+import { esc, hours, option, projectOptions, table } from './ui.mjs?v=2';
 
 export const groupPane = '<section class="account-card" id="approval-groups"></section>';
 export const approvalPane = '<section class="account-card" id="approval-requests"></section>';
@@ -14,6 +14,10 @@ export function renderApprovalDetail(current, year, month, controls = '') {
   const limits = current.limits ?? days.map(defaultLimit);
   return `<section class="manual-review">
     <div class="pane-heading"><h3>Bảng chấm OT · ${esc(row.full_name)} · ${month}/${year}</h3><span class="period-status" data-open="${current.state === 'approved'}">${statusLabels[current.state]}</span></div>
+    <ul class="logged-days" aria-label="Ngày có OT">${days.map((_, i) => {
+      const entry = recorded.get(i + 1);
+      return entry?.minutes ? `<li>Ngày ${i + 1} · <strong>${hours(entry.minutes)} giờ</strong></li>` : '';
+    }).join('')}</ul>
     ${monthLegend()}
     ${renderMonthGrid(year, month, days, { label:'Bảng chấm OT cả tháng của ' + row.full_name, rows:[
       {label:'Loại ngày',cell:type=>type},
@@ -224,7 +228,7 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
       ${pending.length ? '<div class="account-actions approval-review-actions"><span id="approval-selection" aria-live="polite"></span>' +
         '<button type="button" class="primary" id="approval-approve-selected">Duyệt đã chọn</button>' +
         '<button type="button" id="approval-approve-all">Duyệt tất cả (' + pending.length + ')</button></div>' : ''}
-      <div id="approval-review-detail"></div>
+      <div id="approval-review-detail" tabindex="-1"></div>
       <dialog id="approval-confirm-approval" aria-label="Xác nhận duyệt"><h2>Xác nhận duyệt bảng chấm OT</h2><p></p>
         <form method="dialog" class="account-actions"><button value="cancel">Quay lại</button><button class="primary" value="approve">Xác nhận duyệt</button></form>
       </dialog>`;
@@ -269,7 +273,9 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
       state.approvalSelectedRequest = selectedId;
       for (const item of target.querySelectorAll('[data-open-request]')) item.setAttribute('aria-current',String(item===button));
       showDetail(visible.find(item => item.id === selectedId));
-      target.querySelector('#approval-review-detail').scrollIntoView({block:'nearest'});
+      const detail = target.querySelector('#approval-review-detail');
+      detail.focus({preventScroll:true});
+      detail.scrollIntoView({block:'start'});
     };
     function updateSelection() {
       if (!pending.length) return;
@@ -310,7 +316,13 @@ export function mountApproval(target, state, { api,action,alive,notice,refresh }
         '<dialog id="approval-return-dialog" aria-label="Trả lại phiếu"><h2>Trả lại phiếu OT</h2><form method="dialog">' +
         '<label>Lý do trả lại<textarea name="reason" required maxlength="500"></textarea></label>' +
         '<div class="account-actions"><button formnovalidate value="cancel">Quay lại</button><button class="primary" value="return">Xác nhận trả lại</button></div></form></dialog>' : '';
-    detail.innerHTML = renderApprovalDetail(current, year, month, controls);
+    detail.innerHTML = renderApprovalDetail(current, year, month, controls)
+      + '<button type="button" id="review-list">Về danh sách phiếu</button>';
+    detail.querySelector('#review-list').onclick = () => {
+      const row = target.querySelector('[data-open-request][aria-current="true"]');
+      row.focus({ preventScroll:true });
+      row.scrollIntoView({block:'center'});
+    };
     if (current.state !== 'pending') return;
     detail.querySelector('#approval-approve-one').onclick = () => confirm([current]);
     detail.querySelector('#approval-return-one').onclick = () => {

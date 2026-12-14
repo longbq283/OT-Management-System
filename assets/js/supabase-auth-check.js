@@ -1,5 +1,5 @@
 import { createSupabaseClient, normalizeEmail } from '../../src/supabase/client.mjs?v=19';
-import { mountWorkspace } from '../../src/supabase/workspace.js?v=27';
+import { mountWorkspace } from '../../src/supabase/workspace.js?v=28';
 
 const api = createSupabaseClient();
 const auth = document.querySelector('#auth');
@@ -49,7 +49,15 @@ function setOtpStep(active) {
   register.elements.otp.value = '';
 }
 
+const togglePassword = document.querySelector('#toggle-password');
+function revealPassword(show) {
+  document.querySelector('#login-password').type = show ? 'text' : 'password';
+  togglePassword.setAttribute('aria-pressed', String(show));
+}
+togglePassword.onclick = () => revealPassword(togglePassword.getAttribute('aria-pressed') !== 'true');
+
 function showForm(id, email) {
+  revealPassword(false);
   setOtpStep(false);
   if (id !== activationForm.id) {
     activationHash = null;
@@ -195,6 +203,7 @@ for (const form of authForms) {
     event.preventDefault();
     if (busy) return;
     const fields = Object.fromEntries(new FormData(form));
+    if (form.id === 'login') revealPassword(false);
     // Clear credentials from the DOM even if a request fails.
     if (form === changeForm) form.elements.currentPassword.value = '';
     if (form.elements.password) form.elements.password.value = '';

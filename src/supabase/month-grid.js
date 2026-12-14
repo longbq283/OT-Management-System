@@ -35,14 +35,41 @@ export function monthLegend() {
 }
 
 export function renderMonthGrid(year, month, days, { label, rows }) {
-  return `<div class="month-scroll" tabindex="0" role="region" aria-label="${esc(label)}">
+  const today = new Date();
+  const currentDay = year === today.getFullYear() && month === today.getMonth() + 1 ? today.getDate() : 0;
+  const ranges = days.filter((_, i) => i % 7 === 0).map((_, i) => {
+    const start = i * 7 + 1;
+    const end = Math.min(days.length, start + 6);
+    return `<button type="button" data-jump="${start}" aria-label="Tới ngày ${start}">${start}–${end}</button>`;
+  });
+  return `<div class="month-jumps" role="group" aria-label="Chuyển nhanh đến ngày">
+    <span>Đến ngày</span>${ranges.join('')}
+    ${currentDay ? `<button type="button" data-jump="${currentDay}">Hôm nay</button>` : ''}
+  </div>
+  <div class="month-scroll" tabindex="0" role="region" aria-label="${esc(label)}">
     <table class="month-sheet">
       <thead><tr><th scope="col">Ngày</th>${days.map((type, i) => {
         const weekday = weekdayByDate[dateOf(year, month, i + 1).getUTCDay()];
-        return `<th scope="col" data-day-type="${esc(type)}"><strong>${i + 1}</strong><small>${weekday}</small></th>`;
+        return `<th scope="col" ${currentDay === i+1 ? 'aria-current="date"' : ''} data-day-type="${esc(type)}"><strong>${i + 1}</strong><small>${weekday}</small></th>`;
       }).join('')}</tr></thead>
       <tbody>${rows.map(row => `<tr><th scope="row">${esc(row.label)}</th>${days.map((type, i) =>
         `<td data-day-type="${esc(type)}">${row.cell(type, i + 1)}</td>`).join('')}</tr>`).join('')}</tbody>
     </table>
   </div>`;
+}
+
+// The first column on desktop becomes a sticky header on small screens.
+// Scroll just this sheet, including when it is inside the pending OT dialog.
+export function jumpToDay(event) {
+  const button = event.target.closest('[data-jump]');
+  if (!button) return;
+  const viewport = button.closest('.month-jumps').nextElementSibling;
+  const cells = viewport.querySelector('thead tr').cells;
+  const target = cells[Number(button.dataset.jump)];
+  viewport.querySelector('[data-jumped]')?.removeAttribute('data-jumped');
+  target.setAttribute('data-jumped', '');
+  const first = cells[1].getBoundingClientRect();
+  const day = target.getBoundingClientRect();
+  viewport.scrollTo({left:day.left - first.left, top:day.top - first.top});
+  viewport.focus({ preventScroll:true });
 }

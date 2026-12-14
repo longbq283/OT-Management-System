@@ -21,6 +21,6 @@ export function download(name, content, type) {
 
 export function table(headers, rows) {
   if (!rows.length) return '<p class="account-muted">Chưa có dữ liệu phù hợp.</p>';
-  return `<div class="table-wrap"><table><thead><tr>${headers.map(cell => '<th scope="col">' + esc(cell) + '</th>').join('')}</tr></thead>
-    <tbody>${rows.map(row => '<tr>' + row.map(cell => '<td>' + esc(cell) + '</td>').join('') + '</tr>').join('')}</tbody></table></div>`;
+  return `<div class="table-wrap data-list"><table><thead><tr>${headers.map(cell => '<th scope="col">' + esc(cell) + '</th>').join('')}</tr></thead>
+    <tbody>${rows.map(row => '<tr>' + row.map((cell, i) => '<td data-label="' + esc(headers[i]) + '">' + esc(cell) + '</td>').join('') + '</tr>').join('')}</tbody></table></div>`;
 }

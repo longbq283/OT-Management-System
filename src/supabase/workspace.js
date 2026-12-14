@@ -1,17 +1,19 @@
+import { icon } from './icons.mjs';
 import { draftStore } from './drafts.mjs';
-import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=4';
+import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=5';
 import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=12';
 import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=10';
-import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=8';
-import { defaultLimit, durationMinutes, durationValue } from './month-grid.js?v=7';
+import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=9';
+import { defaultLimit, durationMinutes, durationValue, jumpToDay } from './month-grid.js?v=8';
 import { bindMigration } from './migration.js?v=8';
 import { fromDatabase, periodKey } from './records.mjs';
-import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, reportResults, renderReportGroups } from './report.js?v=12';
-import { bindUpload, renderUpload } from './upload.js?v=14';
+import { exportAttendance, exportCsv, exportXlsx, getReport, renderReport, reportResults, renderReportGroups } from './report.js?v=13';
+import { bindUpload, renderUpload } from './upload.js?v=15';
 import { download, option } from './ui.mjs';
 
 const roleNames = { system: 'Quản trị hệ thống', project: 'Quản trị dự án', member: 'Thành viên' };
-const roleActions = { system: 'Quản lý hệ thống', project: 'Cấu hình lịch và kỳ của dự án', member: 'Nhập giờ OT của tôi' };
+const roleActions = { system: 'Tài khoản, dự án và báo cáo', project: 'Lịch, nhóm duyệt và báo cáo dự án', member: 'Nhập giờ OT và xem báo cáo cá nhân' };
+const shortPaneNames = { calendar:'Lịch OT', groups:'Nhóm duyệt', import:'Excel', members:'Thành viên', review:'Duyệt OT' };
 const roleRoutes = new Map([['#nhap-ot', 'member'], ['#cau-hinh-du-an', 'project']]);
 const noProjectRole = '<span class="account-muted project-role-state">Quản trị dự án · Chưa được cấp quyền</span>';
 const optionalTable = promise => Promise.resolve(promise).catch(error => {
@@ -37,6 +39,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     void action(refresh);
   }
   window.addEventListener('hashchange', followLink);
+  root.addEventListener('click', jumpToDay, { signal: uploads.signal });
   const alive = () => !closed && api.userId === profile.id;
   const findPeriod = (project, year, month) => state.periodIndex.get(periodKey(project, year, month));
   const findCalendar = (project, year, month) => state.calendarIndex.get(periodKey(project, year, month))?.days;
@@ -92,9 +95,9 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
 
   function roleNavigation() {
     return `<nav class="account-actions" aria-label="Vai trò làm việc">${state.roles.map(role =>
-      `<button type="button" data-role="${role}" aria-current="${state.role === role}">${roleNames[role]}</button>`).join('')}
+      `<button type="button" data-role="${role}" aria-current="${state.role === role}">${icon(role)}${roleNames[role]}</button>`).join('')}
       ${state.roles.includes('project') ? '' : noProjectRole}
-      <button type="button" id="refresh-ot">Tải lại dữ liệu</button></nav>`;
+      <button type="button" id="refresh-ot" title="Tải lại dữ liệu" aria-label="Tải lại dữ liệu">${icon("refresh")}<span>Tải lại dữ liệu</span></button></nav>`;
   }
 
   function bindNavigation() {
@@ -125,7 +128,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     if (!state.role) {
       root.innerHTML = `<section class="account-card"><h2>Chọn vai trò làm việc</h2>
         <div class="workspace-role-options">${state.roles.map(role => `<button type="button" data-role="${role}">
-          <strong>${roleNames[role]}</strong><span>${roleActions[role]}</span></button>`).join('')}</div>
+          ${icon(role)}<strong>${roleNames[role]}</strong><span>${roleActions[role]}</span></button>`).join('')}</div>
         ${state.roles.includes('project') ? '' : '<p>' + noProjectRole + '. Quản trị hệ thống có thể cấp tại Quản lý → Phân quyền quản trị dự án.</p>'}
         <button type="button" id="refresh-ot">Tải lại quyền</button>
       </section>`;
@@ -160,10 +163,11 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       </section>`]] : [])
     ];
     if (!panes.some(([id]) => id === state.pane)) state.pane = panes[0][0];
-    root.innerHTML = roleNavigation() + `<nav class="workspace-panes" aria-label="Chức năng">
+    root.innerHTML = `<aside class="workspace-menu">${roleNavigation()}<nav class="workspace-panes" aria-label="Chức năng">
       ${panes.map(([id, label]) => `<button type="button" data-pane="${id}" aria-controls="pane-${id}"
-        aria-current="${state.pane === id ? 'page' : 'false'}">${label}</button>`).join('')}
-    </nav>` + panes.map(([id, , content]) =>
+        aria-label="${label}" aria-current="${state.pane === id ? 'page' : 'false'}">${icon(id)}
+        <span class="pane-label">${label}</span><span class="pane-short">${shortPaneNames[id] ?? label}</span></button>`).join('')}
+    </nav></aside>` + panes.map(([id, , content]) =>
       `<div id="pane-${id}" data-workspace-pane="${id}" ${state.pane === id ? '' : 'hidden'}>${content}</div>`).join('');
     bindNavigation();
     const loadProjectMembers = state.role === 'project' ? bindProjectMembers(root, state, { action, api, alive, notice, expire }) : null;
@@ -187,6 +191,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
           item.setAttribute('aria-current', current ? 'page' : 'false');
           root.querySelector('#pane-' + item.dataset.pane).hidden = !current;
         }
+        window.scrollTo({top:0});
         void action(loadActivePane);
       };
     }
@@ -315,6 +320,14 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
     const status = form.querySelector('#report-status');
     const retry = form.querySelector('#report-retry');
     const hint = form.querySelector('#report-attendance-scope');
+    // Keep report shortcuts local. Changing the hash here would lose the review link.
+    results.addEventListener('click', event => {
+      const shortcut = event.target.closest('[data-report-jump]');
+      if (!shortcut) return;
+      const heading = results.querySelector('#' + shortcut.dataset.reportJump);
+      heading.focus({ preventScroll:true });
+      heading.scrollIntoView({block:'start'});
+    });
     let sequence = 0;
     let timer;
     function lockExports(loading, signing = false) {
@@ -336,12 +349,14 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
       lockExports(true);
       retry.hidden = true;
       results.replaceChildren();
+      form.removeAttribute('aria-busy');
       if (hint) hint.textContent = '';
       if (!form.checkValidity() || (!project && filters.project !== 'all')) {
         status.textContent = !project && filters.project !== 'all' ? 'Dự án ngoài phạm vi truy cập.'
           : 'Nhập đủ năm từ 2000 đến 2100 và tháng từ 1 đến 12.';
         return;
       }
+      form.setAttribute('aria-busy', 'true');
       status.textContent = 'Đang tải báo cáo…';
       timer = setTimeout(async () => {
         if (!current()) return;
@@ -355,6 +370,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
           if (!current()) return;
           const snapshot = { ...state, ...filters, entries: raw.map(fromDatabase) };
           const report = getReport(snapshot);
+          form.removeAttribute('aria-busy');
           results.innerHTML = reportResults(snapshot, report, groups);
           Object.assign(state, filters, { entries: snapshot.entries });
           const period = annual ? 'Năm ' + filters.year : 'Tháng ' + filters.month + '/' + filters.year;
@@ -382,6 +398,7 @@ export function mountWorkspace(root, { api, profile, notice, expire }) {
           lockExports(false, signing);
         } catch (error) {
           if (!current()) return;
+          form.removeAttribute('aria-busy');
           if (error.status === 401) return expire(error);
           status.textContent = 'Không tải được báo cáo. ' + error.message;
           retry.hidden = false;

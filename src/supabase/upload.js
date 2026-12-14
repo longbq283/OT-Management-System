@@ -4,9 +4,9 @@ import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { readExcel } from '../import/reader.mjs';
 import { cellText, colName, detectPeriod, detectTemplate, FIELD_LABELS, previewSheet } from '../import/engine.mjs';
 import { fromDatabase, periodKey, prepareRows } from './records.mjs';
-import { defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=7';
+import { defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=8';
 import { buildOTReport } from '../domain/reports.mjs';
-import { esc, hours, option, projectOptions, table } from './ui.mjs';
+import { esc, hours, option, projectOptions, table } from './ui.mjs?v=2';
 
 function periodFields(state, selection = state) {
   const selected = state.projects.filter(project => project.status === 'active');
@@ -270,14 +270,17 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
             { label: 'Loại ngày', cell: type => esc(type) },
             ...(limits ? [{ label: 'Giới hạn (giờ)', cell: (_, day) => hours(limits[day - 1]) }] : []),
             ...(snapshot.caps ? [{ label: 'Có thể chấm (giờ)', cell: (_, day) =>
-              quota[day-1].limit ? durationValue(quota[day-1].limit) : 'Hết' }] : []),
+              quota[day-1].limit ? durationValue(quota[day-1].limit) : '<span class="limit-full">Hết</span>' }] : []),
             { label: 'Số giờ OT', cell: (_, day) => `<input name="duration" inputmode="decimal" autocomplete="off"
               aria-label="Giờ OT ngày ${day}" value="${esc(draft?.values[day - 1] ?? (byDay.has(day) ? durationValue(byDay.get(day)) : ''))}">` }
           ]
         })}
         <div id="quota-summary" aria-live="polite"></div>
         ${state.approvalAccess ? '<p class="account-muted" id="manual-approval-status" role="status"></p>' : ''}
-        <div class="month-actions"><output aria-live="polite" id="manual-total"></output></div>
+        <div class="month-actions entry-total">
+          <output aria-live="polite" id="manual-total"></output>
+          <button type="button" id="fix-day" hidden>Đến ô cần sửa</button>
+        </div>
         <section class="manual-review" aria-labelledby="manual-review-title">
           <h3 id="manual-review-title">Dự kiến lưu OT · ${esc(projectCode)} · ${month}/${year}</h3>
           <div id="manual-summary"></div>
@@ -362,7 +365,9 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
         const summary = error ? { ...record, ntMinutes: null, nnMinutes: null, totalMinutes: null } : record;
         form.querySelector('#manual-summary').innerHTML = summaryMarkup([summary], prepared?.alerts);
         form.querySelector('#manual-unit-required').hidden = !editable || Boolean(unit) || !record.totalMinutes;
-        form.querySelector('#manual-total').textContent = error || 'Tổng OT ' + hours(record.totalMinutes) + ' giờ';
+        const total = form.querySelector('#manual-total');
+        total.textContent = error || 'Tổng OT ' + hours(record.totalMinutes) + ' giờ';
+        form.querySelector('#fix-day').hidden = !error;
         confirmed.parentElement.hidden = overlaps.length > 0;
         confirmed.disabled = !canSave || overlaps.length > 0;
         saveButton.disabled = !canSave || !overlaps.length;
@@ -376,6 +381,13 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
           if (alert) summary.scrollTop += alert.getBoundingClientRect().top - summary.getBoundingClientRect().top;
         };
       }
+      form.querySelector('#fix-day').onclick = () => {
+        const invalid = inputs.find(input => input.getAttribute('aria-invalid') === 'true');
+        if (!invalid) return;
+        invalid.scrollIntoView({block:'center',inline:'center'});
+        invalid.focus({ preventScroll:true });
+        invalid.select();
+      };
       confirmed.onchange = () => { saveButton.disabled = !prepared || !confirmed.checked; };
       form.onpaste = event => {
         const first = inputs.indexOf(event.target);

@@ -326,7 +326,7 @@ async function routeRequest(route) {
 async function login(page, user) {
   await page.locator('#login input[name=email]').fill(user.email);
   await page.locator('#login input[name=password]').fill('Fixture-test-password');
-  await page.locator('#login button').click();
+  await page.locator('#login button[type=submit]').click();
 }
 
 async function fillPeriod(page, selector, project) {
@@ -543,7 +543,7 @@ async function run() {
       assert.equal(await unit.inputValue(), name.trim());
     }
     assert.equal(await dayOne.isEditable(), true);
-    assert.equal(await page.locator('#manual-ot button').isDisabled(), true);
+    assert.equal(await page.locator('#manual-ot button[type=submit]').isDisabled(), true);
     assert.equal(await page.locator('#report-form').isVisible(), false);
     await addUnit('  Ban cũ giả lập  ');
     await dayOne.fill('1,5');

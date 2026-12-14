@@ -36,7 +36,7 @@ async function main() {
       if (await fetch(url).then(r=>r.ok).catch(()=>false)) break;
       await new Promise(r=>setTimeout(r,100));
     }
-    const context = await browser.newContext({viewport:{width:360,height:800}});
+    const context = await browser.newContext({viewport:{width:360,height:800},hasTouch:true});
     context.setDefaultTimeout(10000);
     const errors = [];
     context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
@@ -74,16 +74,48 @@ async function main() {
 
     const member = await context.newPage();
     await member.goto(url+'#nhap-ot');
+    await fits(member);
+    const password = member.locator('#login-password');
+    await member.locator('#toggle-password').click();
+    assert.equal(await password.getAttribute('type'),'text');
+    await member.locator('[data-auth=register]').click();
+    await fits(member);
+    await member.locator('[data-auth=login]').click();
+    assert.equal(await password.getAttribute('type'),'password');
     await login(member,account);
     await member.locator('#manual-scope [name=project]').selectOption('pr-b');
     const day = member.getByLabel('Giờ OT ngày 1',{exact:true});
     const save = member.locator('#manual-ot button[type=submit]');
     await member.locator('#quota-summary').getByText(/Hết hạn mức/).waitFor();
     await member.locator('#manual-unit').selectOption('Ban QLPTCB');
+    // Jump in both orientations, keeping the same input and draft.
+    const last = member.getByLabel('Giờ OT ngày 30',{exact:true});
+    for (const [width,height] of [[320,640],[844,390],[1280,844],[390,844]]) {
+      await member.setViewportSize({width,height});
+      await member.locator('#manual-sheet [data-jump="29"]').click();
+      await fits(member);
+      assert.ok(await last.evaluate(input => {
+        const view = input.closest('.month-scroll');
+        const area = view.getBoundingClientRect();
+        const head = view.querySelector('th').getBoundingClientRect();
+        const cell = input.getBoundingClientRect();
+        return cell.right <= area.right && cell.left >= area.left && cell.bottom <= area.bottom
+          && cell.top >= head.bottom && head.top >= area.top - 1
+          && [...view.querySelectorAll('th:first-child')].every(th=>th.scrollWidth <= th.clientWidth + 1);
+      }), 'Day 30 and sticky labels at ' + width);
+      if (width === 320) await last.fill('0:15');
+      assert.equal(await last.inputValue(),'0:15');
+    }
+    await last.fill('');
+    await member.locator('#manual-sheet [data-jump="1"]').click();
+    await member.setViewportSize({width:360,height:800});
     await day.fill('1:01');
     assert.equal(await day.getAttribute('aria-invalid'),'true');
     assert.ok(await save.isDisabled());
+    await member.locator('#fix-day').tap();
+    assert.ok(await day.evaluate(el=>document.activeElement===el));
     await day.fill('1');
+    assert.ok(await member.locator('#fix-day').isHidden());
     await member.reload();
     await member.getByText('Có nháp chưa lưu').waitFor();
     assert.equal(await day.inputValue(),'0:30');
@@ -143,7 +175,9 @@ async function main() {
       await field('project').selectOption('pr-b');
       assert.equal(await page.locator('#report-form [id^=report-]:disabled').count(),3);
       await fits(page);
+      assert.equal(await page.locator('#report-form').getAttribute('aria-busy'),'true');
       await waitReady(page);
+      assert.equal(await page.locator('#report-form').getAttribute('aria-busy'),null);
       await page.waitForTimeout(850);
       slow=false;
       assert.match(await page.locator('#report-status').innerText(),/Dự án giả lập B · Tháng 11\/2026/);
@@ -166,14 +200,26 @@ async function main() {
     reportGroups[1].pending=2;
     await page.locator('#report-retry').click();
     await waitReady(page);
-    for (const width of [360,390,1280]) {
+    for (const width of [320,360,390,768,1280]) {
       await page.setViewportSize({width,height:844});
       if (process.env.OT_UI) await page.locator('#pane-report').screenshot({path:process.env.OT_UI + '/report-' + width + '.png'});
+      assert.match(await page.locator('.has-pending').innerText(),/2 bảng/);
+      assert.ok(await page.locator('#report-results > .data-list').first().evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      for (const target of ['report-staff-title','report-groups-title']) {
+        await page.locator('[data-report-jump="'+target+'"]').tap();
+        assert.equal(await page.evaluate(()=>document.activeElement.id),target);
+      }
       const view = page.locator('#report-results > section [data-view-pending]');
       await view.click();
       await page.locator('#report-pending-detail[open]').waitFor();
       await fits(page);
-      await page.keyboard.press('Escape');
+      if (width <= 390) {
+        const dialog = page.locator('#report-pending-detail');
+        await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);
+        const close = dialog.locator('.pending-heading button');
+        assert.ok(await close.evaluate(el=>el.getBoundingClientRect().top>=el.closest('dialog').getBoundingClientRect().top));
+        await close.tap();
+      } else await page.keyboard.press('Escape');
       await page.waitForFunction(()=>document.activeElement.hasAttribute('data-view-pending'));
     }
     for (const [result,message] of [[{sent:1},'Gmail đã chấp nhận'],[{skipped:2},'Bỏ qua do trùng'],
@@ -182,7 +228,7 @@ async function main() {
       await page.locator('#report-results > section [data-remind-group]').click();
       await page.locator('#report-results > section [data-delivery]').filter({hasText:message}).waitFor();
     }
-    console.log('PASS filters, stale, error retry, focus, CSV, XLSX, pending detail 360/390/1280');
+    console.log('PASS filters, stale, error retry, focus, CSV, XLSX, pending detail 320/360/390/768/1280');
 
     const reviewer=await context.newPage();
     await reviewer.goto(url+review+'&request=1');
@@ -192,6 +238,13 @@ async function main() {
     assert.equal(await reviewer.locator('#approval-review-month').inputValue(),'11');
     assert.ok(await reviewer.locator('[data-review-state=pending][aria-current=true]').isVisible());
     await fits(reviewer);
+    await reviewer.locator('[data-open-request]').last().click();
+    assert.ok(await reviewer.locator('#approval-review-detail').evaluate(el => document.activeElement === el));
+    await reviewer.locator('#approval-review-detail .logged-days li').first().waitFor();
+    await reviewer.locator('#approval-review-detail [data-jump="22"]').click();
+    await fits(reviewer);
+    await reviewer.locator('#review-list').tap();
+    assert.ok(await reviewer.locator('[data-open-request]').last().evaluate(el=>document.activeElement===el));
     await reviewer.goto(url+review+'%2C12');
     await reviewer.locator('[data-review-period="11"]').click();
     await reviewer.locator('#approval-review-detail .month-sheet').waitFor();
