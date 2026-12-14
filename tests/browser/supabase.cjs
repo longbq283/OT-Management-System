@@ -352,7 +352,8 @@ async function run() {
     }
     browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE ||
       (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined), headless: true });
-    const context = await browser.newContext({ viewport: { width: Number(process.env.OT_VIEWPORT || 390), height: 844 } });
+    const width = Number(process.env.OT_VIEWPORT || 390);
+    const context = await browser.newContext({ viewport: { width, height: 844 } });
     await context.route(origin + '/**', routeRequest);
     const page = await context.newPage();
     const errors = [];
@@ -916,7 +917,7 @@ async function run() {
     await sleepUntilMessage(page, 'Đã lưu mật khẩu.');
     assert.ok(calls.some(call => call.endpoint.endsWith('/verify') && call.fields.type === 'recovery'));
     assert.deepEqual(errors, []);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     managedFixture = true;
     const newMember = await context.newPage();
     await newMember.goto(base + '/kiem-tra-tai-khoan.html');
@@ -1029,7 +1030,7 @@ async function run() {
     await openChange.click();
     await changeForm.getByRole('button',{name:'Quay lại workspace'}).click();
     await firstLogin.getByRole('heading',{name:'Hồ sơ của tôi'}).waitFor();
-    assert.equal(await firstLogin.evaluate(() => document.documentElement.scrollWidth),390);
+    assert.equal(await firstLogin.evaluate(() => document.documentElement.scrollWidth), width);
     console.log('PASS provisioning UI: default/custom temporary passwords, no mail on create, OTP and six-character password at first sign-in, and password change button.');
     console.log('PASS Supabase approval UI: auto activation, read-only month grid, bulk review, account editing and searchable multi-assignment.');
     console.log('PASS Supabase mocked: registration, OTP, activation links, password recovery, reload and expiry, user management, project membership, three selectable roles, live OT confirmation, monthly draft, unit history, signing XLSX, inline calendar and locked period, Excel OT, filter, warning and export.');
