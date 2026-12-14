@@ -1,4 +1,4 @@
-import { bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=4';
+import { bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=5';
 import { option, projectOptions, table } from './ui.mjs';
 
 export function renderAdmin(state) {

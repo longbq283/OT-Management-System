@@ -1,4 +1,4 @@
-import { bindAccountSearch, bindMemberPicker, bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=4';
+import { bindAccountSearch, bindMemberPicker, bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=5';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=15';
 import { esc, option, projectOptions, table } from './ui.mjs';
@@ -297,7 +297,7 @@ export function bindProjectMembers(root, state, { action, api, alive, notice, ex
       ${renderProvisionSection('team-activation', state.projects)}
       ${rows.length ? `<form id="team-remove" class="month-actions">
         <select name="user" required><option value="">Chọn thành viên</option>
-        ${rows.map(item => option(item.user_id, item.employee_code + ' · ' + item.full_name)).join('')}</select>
+        ${rows.map(item => option(item.user_id, item.full_name + ' · ' + item.employee_code)).join('')}</select>
         <button>Gỡ khỏi dự án</button>
       </form>` : ''}`;
     bindProvisionForm(roster.querySelector('#team-activation'), { action, api, alive, notice, refresh:load, projectRequired:true });

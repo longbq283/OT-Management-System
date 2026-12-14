@@ -255,8 +255,8 @@ async function main() {
       await page.locator('#report-pending-detail[open]').waitFor();
       await fits(page);
       const picker = page.locator('#report-pending-picker');
-      await picker.locator('.person-field > button').tap();
       const search = picker.getByRole('combobox');
+      await search.tap();
       await search.fill('can bo 2');
       await search.press('Enter');
       assert.match(await page.locator('#report-pending-content h3').first().innerText(), /Cán bộ 2/);
@@ -281,7 +281,7 @@ async function main() {
       const detail = page.locator('#report-pending-detail[open]');
       await detail.waitFor();
       assert.equal(await detail.locator('.person-field').count(),1);
-      assert.match(await detail.locator('.person-field button').innerText(),/Cán bộ 1/);
+      assert.match(await detail.getByRole('combobox').inputValue(),/Cán bộ 1/);
       await detail.locator('.pending-heading button').click();
       await warning.locator('button[value=cancel]').click();
     }
@@ -300,26 +300,32 @@ async function main() {
       const form = page.locator('#approval-group-editor');
       const primary = form.locator('.person-field').first();
       const backup = form.locator('.person-field').last();
-      await primary.locator('button').tap();
       const find = primary.getByRole('combobox');
+      await find.tap();
+      assert.equal(await primary.locator('input:visible').count(),1);
+      assert.equal(await find.getAttribute('aria-expanded'),'true');
       await fits(page);
       assert.equal(await primary.getByRole('option').count(),500);
-      await find.fill('dang thi anh');
+      await find.pressSequentially('dang thi anh');
       assert.equal(await primary.getByRole('option').count(),2);
       if (process.env.OT_UI) await page.screenshot({path:process.env.OT_UI+'/picker-'+width+'.png'});
       await find.press('ArrowDown');
       await find.press('Enter');
       assert.equal(await form.locator('[name=reviewer]').inputValue(),'pr-a-1');
-      await primary.locator('button').tap();
+      assert.match(await find.inputValue(),/Đặng Thị Ánh/);
+      await find.tap();
       await find.fill('10000501');
       await primary.getByText('Không tìm thấy kết quả phù hợp.').waitFor();
+      await find.press('Enter');
       await find.press('Escape');
+      assert.match(await find.inputValue(),/Đặng Thị Ánh/);
+      assert.equal(await find.getAttribute('aria-expanded'),'false');
       assert.equal(await form.locator('[name=reviewer]').inputValue(),'pr-a-1');
-      await backup.locator('button').tap();
+      await backup.getByRole('combobox').tap();
       await backup.getByRole('combobox').fill('10000499');
       await backup.getByRole('option').tap();
       assert.equal(await form.locator('[name=backup]').inputValue(),'pr-a-499');
-      await backup.locator('button').tap();
+      await backup.getByRole('combobox').tap();
       await backup.getByRole('option').first().tap();
       assert.equal(await form.locator('[name=backup]').inputValue(),'');
       if (role==='system') {

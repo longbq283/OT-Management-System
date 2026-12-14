@@ -330,11 +330,13 @@ async function login(page, user) {
 }
 
 async function chooseAccount(form, query, expected) {
-  await form.locator('.person-field > button').click();
-  const search = form.locator('.person-field input');
+  const search = form.locator('.person-field').getByRole('combobox');
+  await search.click();
+  assert.equal(await form.locator('.person-field input:visible').count(),1);
   await search.fill(query);
   await form.getByRole('option').filter({hasText:expected}).click();
-  assert.ok(await search.isHidden());
+  assert.equal(await search.getAttribute('aria-expanded'),'false');
+  assert.ok((await search.inputValue()).includes(expected));
 }
 
 async function fillPeriod(page, selector, project) {
@@ -507,11 +509,12 @@ async function run() {
 
     await operator.getByText('Phân công dự án', { exact: true }).click();
     const legacyAssignment = operator.locator('#admin-member');
-    await legacyAssignment.locator('summary').click();
+    assert.ok(await legacyAssignment.locator('[data-member-search]').isDisabled());
     assert.equal(await legacyAssignment.locator('[data-member-search]').isVisible(), true);
     await legacyAssignment.locator('[name=project]').selectOption('pr-a');
     await legacyAssignment.locator('[data-member-search]').fill('can bo gia lap');
-    await legacyAssignment.getByRole('checkbox', { name: /Cán bộ giả lập/ }).check();
+    await legacyAssignment.getByRole('option', { name: /Cán bộ giả lập/ }).click();
+    await legacyAssignment.getByRole('button', { name: 'Xong' }).click();
     await legacyAssignment.getByRole('button', { name: 'Lưu phân công' }).click();
     await sleepUntilMessage(operator, 'Đã cập nhật phân công cho 1 cán bộ.');
 
@@ -695,13 +698,14 @@ async function run() {
     const grantForm = operator.locator('#admin-project-role');
     await operator.getByRole('heading', { name: 'Phân quyền quản trị dự án', exact: true }).waitFor();
     await grantForm.locator('[name=project]').selectOption('pr-a');
-    await grantForm.locator('summary').click();
+    await grantForm.locator('[data-member-search]').click();
     const grantSearch = grantForm.locator('[data-member-search]');
     await grantSearch.fill(account.email);
-    await grantForm.getByRole('checkbox', { name: /Cán bộ giả lập/ }).check();
+    await grantForm.getByRole('option', { name: /Cán bộ giả lập/ }).click();
     await grantSearch.fill(provisioned.employee_code);
-    await grantForm.getByRole('checkbox', { name: /Cán bộ tạo sẵn/ }).check();
+    await grantForm.getByRole('option', { name: /Cán bộ tạo sẵn/ }).click();
     assert.equal(await grantForm.locator('[data-picked-count]').innerText(), '2 đã chọn');
+    await grantForm.getByRole('button', { name: 'Xong' }).click();
     await grantForm.getByRole('button', { name: 'Lưu quyền quản trị dự án' }).click();
     await sleepUntilMessage(operator, 'Đã cập nhật quyền quản trị dự án cho 2 cán bộ.');
     assert.ok(projectAdmins.some(grant => grant.project_id === 'pr-a' && grant.user_id === provisioned.id && grant.active));
@@ -869,18 +873,20 @@ async function run() {
 
     await grantForm.locator('[name=project]').selectOption('pr-a');
     await grantForm.locator('[name=active]').selectOption('false');
-    await grantForm.locator('summary').click();
-    await grantForm.getByRole('checkbox', { name: /Cán bộ giả lập/ }).check();
-    await grantForm.getByRole('checkbox', { name: /Cán bộ tạo sẵn/ }).check();
+    await grantForm.locator('[data-member-search]').click();
+    await grantForm.getByRole('option', { name: /Cán bộ giả lập/ }).click();
+    await grantForm.getByRole('option', { name: /Cán bộ tạo sẵn/ }).click();
     rejectProjectAdminFor = provisioned.id;
+    await grantForm.getByRole('button', { name: 'Xong' }).click();
     await grantForm.getByRole('button', { name: 'Lưu quyền quản trị dự án' }).click();
     await sleepUntilMessage(operator, 'Đã cập nhật quyền quản trị dự án cho 1/2 cán bộ.');
     rejectProjectAdminFor = undefined;
     await grantForm.locator('[name=project]').selectOption('pr-a');
     await grantForm.locator('[name=active]').selectOption('false');
-    await grantForm.locator('summary').click();
-    assert.equal(await grantForm.getByRole('checkbox', { name: /Cán bộ giả lập/ }).count(), 0);
-    await grantForm.getByRole('checkbox', { name: /Cán bộ tạo sẵn/ }).check();
+    await grantForm.locator('[data-member-search]').click();
+    assert.equal(await grantForm.getByRole('option', { name: /Cán bộ giả lập/ }).count(), 0);
+    await grantForm.getByRole('option', { name: /Cán bộ tạo sẵn/ }).click();
+    await grantForm.getByRole('button', { name: 'Xong' }).click();
     await grantForm.getByRole('button', { name: 'Lưu quyền quản trị dự án' }).click();
     await sleepUntilMessage(operator, 'Đã cập nhật quyền quản trị dự án cho 1 cán bộ.');
     assert.ok(projectAdmins.some(grant => grant.project_id === 'pr-a' && grant.user_id === provisioned.id && !grant.active));
@@ -964,17 +970,20 @@ async function run() {
     await manager.getByText('Phân công dự án',{exact:true}).click();
     const assignment = manager.locator('#admin-member');
     await assignment.locator('[name=project]').selectOption('pr-b');
-    await assignment.locator('summary').click();
+    await assignment.locator('[data-member-search]').click();
     const memberSearch = assignment.locator('[data-member-search]');
     await memberSearch.fill('nguyen minh chau');
-    const chau = assignment.getByRole('checkbox',{name:/Nguyễn Minh Châu/});
-    await chau.check();
+    const chau = assignment.getByRole('option',{name:/Nguyễn Minh Châu/});
+    await memberSearch.press('Enter');
+    assert.equal(await chau.getAttribute('aria-selected'),'true');
+    await memberSearch.press('Escape');
     await assignment.getByRole('button',{name:'Bỏ chọn Nguyễn Minh Châu'}).click();
-    assert.equal(await chau.isChecked(),false);
+    assert.equal(await chau.getAttribute('aria-selected'),'false');
     assert.equal(await memberSearch.evaluate(input => input === document.activeElement),true);
-    await chau.check();
+    await chau.click();
     await memberSearch.fill('00000457');
-    await assignment.getByRole('checkbox',{name:/00000457/}).check();
+    await assignment.getByRole('option',{name:/00000457/}).click();
+    await memberSearch.press('Escape');
     await assignment.getByRole('button',{name:'Lưu phân công'}).click();
     await sleepUntilMessage(manager,'Đã cập nhật phân công cho 2 cán bộ.');
     assert.ok(memberships.some(item => item.project_id === 'pr-b' && item.user_id === joined.id));

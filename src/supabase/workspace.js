@@ -1,9 +1,9 @@
-import { bindAccountSearch } from './member-picker.js?v=4';
+import { bindAccountSearch } from './member-picker.js?v=5';
 import { icon } from './icons.mjs';
 import { draftStore } from './drafts.mjs';
-import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=6';
-import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=13';
-import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=11';
+import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=7';
+import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=14';
+import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=12';
 import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=10';
 import { defaultLimit, durationMinutes, durationValue, jumpToDay } from './month-grid.js?v=9';
 import { bindMigration } from './migration.js?v=8';
