@@ -71,7 +71,7 @@ Deno.serve(async request => {
   if (multiple) {
     if (!Array.isArray(projects) || projects.some(id => typeof id !== "string" || !uuid.test(id))) return fail(400, "OT_INVALID");
   } else if (project !== null && (typeof project !== "string" || !uuid.test(project))) return fail(400, "OT_INVALID");
-  if ([...fullName].length < 2 || fullName.length > 200 || [...password].length < 12 || !/[a-z]/i.test(password) || !/[0-9]/.test(password) || unit.length > 250) return fail(400, "OT_INVALID");
+  if ([...fullName].length < 2 || fullName.length > 200 || unit.length > 250) return fail(400, "OT_INVALID");
 
   const caller = createClient(url, anonKey, {
     auth,

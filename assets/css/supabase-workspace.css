@@ -639,6 +639,7 @@ body:has(#logout[hidden]) .account-header { display:none; }
 .temporary-field input { flex:1; min-width:0; }
 .temporary-field button { padding-inline:8px; }
 .temporary-field label { margin-bottom:6px; }
+.temporary-field [data-generate-temp] { margin-top:6px; width:100%; color:var(--ot-green); }
 /* Prioritise the form and both actions on small phones. */
 @media (max-width:800px) and (max-height:724px) {
   #auth:has(#change-account-password:not([hidden])) .auth-art { display:none; }

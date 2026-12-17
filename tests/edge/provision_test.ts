@@ -25,6 +25,7 @@ Deno.test("Provisioning checks admin scope, ignores user-supplied codes, and ver
     if (path === "ot_reserve_provisioned_account_many") {
       assert.equal(auth, "Bearer manager");
       assert.equal(args.p_employee_code, null);
+      assert.equal(args.p_password, "123456");
       if (deny) {
         return Response.json({ code: "42501", message: "denied" }, {
           status: 403,
@@ -34,7 +35,7 @@ Deno.test("Provisioning checks admin scope, ignores user-supplied codes, and ver
     }
     if (path === "users") {
       assert.equal(auth, "Bearer service");
-      assert.notEqual(args.password, "FixtureTemp001");
+      assert.notEqual(args.password, "123456");
       assert.equal(args.app_metadata.ot_provisioning, "reserved");
       assert.equal(args.user_metadata.employee_code, undefined);
       creates++;
@@ -49,7 +50,7 @@ Deno.test("Provisioning checks admin scope, ignores user-supplied codes, and ver
       assert.equal(auth, "Bearer service");
       assert.equal(args.p_code, "00000011");
       return Response.json(
-        args.p_current === "FixtureTemp001" ? "ok" : "OT_BAD_CREDENTIALS",
+        args.p_current === "123456" ? "ok" : "OT_BAD_CREDENTIALS",
       );
     }
     throw Error("Unexpected call " + path);
@@ -72,21 +73,21 @@ Deno.test("Provisioning checks admin scope, ignores user-supplied codes, and ver
     operation: "create_with_projects",
     fullName: "Test user",
     email,
-    password: "FixtureTemp001",
+    password: "123456",
     projects: ["10000000-0000-0000-0000-000000000001"],
   };
   assert.equal((await post(add)).status, 401);
   assert.equal((await post(add, true)).status, 403);
   assert.equal(creates, 0);
   deny = false;
-  assert.equal((await post({ ...add, password: "123456" }, true)).status, 400);
+  assert.equal((await post({ ...add, password: "12345" }, true)).status, 400);
   assert.equal((await post(add, true)).status, 200);
   assert.equal(creates, 1);
   const setup = {
     operation: "complete",
     email,
-    password: "NewPassword",
-    currentPassword: "FixtureTemp001",
+    password: "654321",
+    currentPassword: "123456",
   };
   assert.equal((await post(setup)).status, 400);
   const complete = { ...setup, employeeCode: "00000011" };

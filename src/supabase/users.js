@@ -13,8 +13,9 @@ function renderProvisionForm(id, projects) {
       <label>Email BIDV<input name="email" type="email" maxlength="254" required></label>
       <div class="temporary-field">
         <label for="${id}-temporary">Mật khẩu tạm</label>
-        <div><input id="${id}-temporary" name="password" type="text" minlength="12" maxlength="72" autocomplete="off" required>
+        <div><input id="${id}-temporary" name="password" type="text" value="123456" minlength="6" maxlength="72" autocomplete="off" required>
           <button type="button" data-copy-temp>Sao chép</button></div>
+        <button type="button" data-generate-temp>Tạo mật khẩu riêng</button>
       </div>
       ${renderUnitPicker({id:id+'-unit',scope:'provisioned-units',label:'Đơn vị (Ban/TT)'})}
     </div>
@@ -32,18 +33,19 @@ function renderProvisionForm(id, projects) {
 
 function renderProvisionSection(id, projects, { ready = true, extra = '' } = {}) {
   return `<details><summary>Thêm người dùng</summary>
-    ${ready ? `<p>Sao chép mật khẩu tạm trước khi tạo và chuyển riêng cho cán bộ. Khi đăng nhập lần đầu, cán bộ tự nhập mã và đổi mật khẩu.</p>
+    ${ready ? `<p>Lần đầu đăng nhập, cán bộ phải nhập mã và đổi mật khẩu. Nếu dùng mật khẩu mặc định, người biết email có thể kích hoạt tài khoản trước cán bộ. Nên tạo mật khẩu riêng và chuyển trực tiếp cho từng người.</p>
       ${renderProvisionForm(id, projects)}
       ${extra}` : '<p>Chạy tệp 202611260004_user_management.sql trong Supabase SQL Editor, rồi bấm Tải lại dữ liệu.</p>'}
   </details>`;
 }
 
 function bindProvisionForm(form, { action, api, alive, notice, refresh, projectRequired = false }) {
-  function newTemporaryPassword() {
-    form.elements.password.value = 'Ot7-' + crypto.randomUUID().replaceAll('-', '').slice(0, 16);
-  }
-  newTemporaryPassword();
   const copy = form.querySelector('[data-copy-temp]');
+  form.querySelector('[data-generate-temp]').onclick = () => {
+    form.elements.password.value = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
+    copy.textContent = 'Sao chép';
+    form.elements.password.select();
+  };
   copy.onclick = async () => {
     const password = form.elements.password;
     try {
@@ -81,8 +83,8 @@ function bindProvisionForm(form, { action, api, alive, notice, refresh, projectR
       const fullName = fields.get('fullName').trim();
       if ([...fullName].length < 2) throw Error('Họ tên cần ít nhất 2 ký tự.');
       const password = fields.get('password');
-      if ([...password].length < 12 || !/[a-z]/i.test(password) || !/[0-9]/.test(password) || new TextEncoder().encode(password).length > 72) {
-        throw Error('Mật khẩu tạm cần từ 12 ký tự, có chữ và số và tối đa 72 byte.');
+      if ([...password].length < 6 || new TextEncoder().encode(password).length > 72) {
+        throw Error('Mật khẩu tạm cần từ 6 ký tự và tối đa 72 byte.');
       }
       await api.provisionUser({
         email: normalizeEmail(fields.get('email')), fullName,
@@ -90,7 +92,6 @@ function bindProvisionForm(form, { action, api, alive, notice, refresh, projectR
       });
       if (!alive()) return;
       form.reset();
-      newTemporaryPassword();
       copy.textContent = 'Sao chép';
       updateSelection();
       if (refresh) await refresh();

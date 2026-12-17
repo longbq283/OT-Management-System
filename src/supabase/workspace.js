@@ -5,7 +5,7 @@ import { icon } from './icons.mjs';
 import { draftStore } from './drafts.mjs';
 import { approvalPane, groupPane, mountApproval, mountApprovalGroups, renderApprovalDetail, reviewRoute } from './approvals.js?v=8';
 import { bindAdmin, bindPeriodAdmin, renderAdmin, renderPeriodAdmin, renderProjectPermissions } from './admin.js?v=15';
-import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=13';
+import { bindProjectMembers, bindUsers, renderProjectMembers, renderUsers } from './users.js?v=14';
 import { renderCalendar, renderCalendarPeriod, bindCommonCaps } from './calendar.js?v=11';
 import { defaultLimit, durationMinutes, durationValue, jumpToDay } from './month-grid.js?v=9';
 import { bindMigration } from './migration.js?v=8';
