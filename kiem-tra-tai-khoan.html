@@ -9,7 +9,7 @@
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/css/style.css">
   <link rel="stylesheet" href="./assets/css/supabase-workspace.css?v=26">
-  <script type="module" src="./assets/js/supabase-auth-check.js?v=34"></script>
+  <script type="module" src="./assets/js/supabase-auth-check.js?v=35"></script>
 </head>
 <body>
   <header class="account-header">
@@ -55,7 +55,7 @@
           <label>Email BIDV<input name="email" type="email" autocomplete="email" required></label>
           <button type="button" id="send-password-reset">Gửi mã đặt lại mật khẩu</button>
           <label>Mã OTP<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required></label>
-          <label hidden id="recovery-code">Mã cán bộ<input name="employeeCode" inputmode="numeric" pattern="[0-9]{1,8}" maxlength="8" autocomplete="off" placeholder="Nhập 1–8 chữ số"></label>
+          <label hidden id="recovery-code">Mã cán bộ<input name="employeeCode" inputmode="numeric" pattern="[0-9]{1,8}" autocomplete="off" placeholder="Nhập 1–8 chữ số"></label>
           <label>Mật khẩu mới<input name="password" type="password" placeholder="Từ 6 ký tự" autocomplete="new-password" minlength="6" maxlength="72" required></label>
           <div class="account-actions">
             <button class="primary">Lưu mật khẩu</button>
@@ -66,7 +66,7 @@
           <p id="change-tip" class="auth-tip"></p>
           <label>Email BIDV<input name="email" type="email" autocomplete="username" readonly></label>
           <label>Mật khẩu hiện tại<input name="currentPassword" type="password" autocomplete="current-password" required></label>
-          <label>Mã cán bộ<input name="employeeCode" inputmode="numeric" pattern="[0-9]{1,8}" maxlength="8" autocomplete="off" placeholder="Nhập 1–8 chữ số" required></label>
+          <label hidden>Mã cán bộ<input name="employeeCode" inputmode="numeric" pattern="[0-9]{1,8}" autocomplete="off" placeholder="Nhập 1–8 chữ số" disabled></label>
           <label>Mật khẩu mới<input name="password" type="password" placeholder="Từ 6 ký tự" autocomplete="new-password" minlength="6" maxlength="72" required></label>
           <div class="account-actions">
             <button id="change-password-submit" class="primary">Lưu mật khẩu</button>

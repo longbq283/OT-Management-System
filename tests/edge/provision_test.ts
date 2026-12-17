@@ -94,5 +94,12 @@ Deno.test("Provisioning checks admin scope, ignores user-supplied codes, and ver
     (await post({ ...complete, currentPassword: "incorrect" })).status,
     400,
   );
-  assert.deepEqual(await (await post(complete)).json(), { changed: true });
+  for (const employeeCode of ["0011", "00011", "00000011"]) {
+    assert.deepEqual(await (await post({ ...setup, employeeCode })).json(), {
+      changed: true,
+    });
+  }
+  for (const employeeCode of ["", "000000011", "0000ABCD"]) {
+    assert.equal((await post({ ...setup, employeeCode })).status, 400);
+  }
 });

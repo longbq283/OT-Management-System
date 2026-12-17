@@ -1,4 +1,4 @@
-import { createSupabaseClient, normalizeEmail } from '../../src/supabase/client.mjs?v=20';
+import { createSupabaseClient, normalizeEmail, normalizeEmployeeCode } from '../../src/supabase/client.mjs?v=21';
 import { mountWorkspace } from '../../src/supabase/workspace.js?v=32';
 
 const api = createSupabaseClient();
@@ -14,6 +14,12 @@ const passwordForm = document.querySelector('#set-password');
 const sendPasswordReset = passwordForm.querySelector('#send-password-reset');
 const recoveryCode = passwordForm.querySelector('#recovery-code');
 const changeForm = document.querySelector('#change-account-password');
+for (const field of [changeForm.elements.employeeCode, passwordForm.elements.employeeCode]) {
+  field.addEventListener('blur', () => {
+    if (field.value && field.validity.valid) field.value = normalizeEmployeeCode(field.value);
+  });
+}
+
 const activationForm = document.querySelector('#activate-account');
 const activationLink = '#kich-hoat=';
 let activationHash;
@@ -236,7 +242,7 @@ for (const form of authForms) {
           throw Error('Mật khẩu mới cần từ 6 ký tự và tối đa 72 byte.');
         }
         if (form === changeForm) {
-          if (api.userId) await api.changePassword(fields.currentPassword, fields.employeeCode, fields.password);
+          if (api.userId) await api.changePassword(fields.currentPassword, fields.password);
           else await api.completeSetup(email, fields.currentPassword, fields.employeeCode, fields.password);
         } else {
           await resetPassword(email, fields);
@@ -267,10 +273,14 @@ function showPasswordScreen(id, email) {
 function openChangeForm(email, first) {
   accountEmail = email;
   showPasswordScreen(changeForm.id, email);
+  const code = changeForm.elements.employeeCode;
+  code.parentElement.hidden = !first;
+  code.disabled = !first;
+  code.required = first;
   changeForm.querySelector('h1').textContent = first ? 'Đổi mật khẩu lần đầu' : 'Đổi mật khẩu';
   changeForm.querySelector('#change-tip').textContent = first
-    ? 'Nhập lại mật khẩu tạm và mã cán bộ của bạn. Nếu hồ sơ chưa có mã, hệ thống sẽ lưu mã này để đối chiếu về sau.'
-    : 'Nhập mật khẩu hiện tại và mã cán bộ đã lưu trong hồ sơ. Sau khi đổi, hãy đăng nhập lại.';
+    ? 'Nhập lại mật khẩu tạm và mã cán bộ của bạn. Hệ thống tự thêm số 0 ở đầu cho đủ 8 chữ số.'
+    : 'Nhập mật khẩu hiện tại và mật khẩu mới. Sau khi đổi, hãy đăng nhập lại.';
   cancelPassword.textContent = first ? 'Quay lại đăng nhập' : 'Quay lại workspace';
   changeForm.elements.currentPassword.focus();
 }

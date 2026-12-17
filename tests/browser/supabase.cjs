@@ -68,7 +68,8 @@ async function routeRequest(route) {
     if (fields.operation === 'complete') {
       assert.equal(token,undefined);
       assert.equal(fields.email,provisioned.email);
-      if (!firstPasswordPending || fields.currentPassword !== '123456') return send({code:'OT_BAD_CREDENTIALS'},400);
+      if (!firstPasswordPending || fields.currentPassword !== '123456') return send({code:'OT_TEMP_PASSWORD_INVALID'},400);
+      if (fields.employeeCode === '00001234') return send({code:'OT_CODE_MISMATCH'},400);
       if (fields.employeeCode !== '00000456') return send({code:'OT_CODE_TAKEN'},400);
       permanentPassword = fields.password;
       firstPasswordPending = false;
@@ -92,7 +93,8 @@ async function routeRequest(route) {
       return send('ok');
     }
     assert.equal(actor,provisioned);
-    if (fields.p_code !== provisioned.employee_code || fields.p_current !== permanentPassword) return send('OT_BAD_CREDENTIALS');
+    assert.equal(fields.p_code,null);
+    if (fields.p_current !== permanentPassword) return send('OT_CURRENT_PASSWORD_INVALID');
     permanentPassword = fields.p_password;
     return send('ok');
   }
@@ -939,6 +941,16 @@ async function run() {
     const firstCode = firstForm.locator('[name=employeeCode]');
     assert.ok(await firstCode.evaluate(el=>el.validity.valueMissing));
     await firstForm.locator('[name=currentPassword]').fill('123456');
+    for (const [raw,full] of [['12345','00012345'],['12345678','12345678'],['1234','00001234']]) {
+      await firstCode.fill(raw);
+      await firstCode.blur();
+      assert.equal(await firstCode.inputValue(),full);
+    }
+    await firstForm.locator('[name=password]').fill('abc869');
+    await firstForm.getByRole('button',{name:'Lưu mật khẩu'}).click();
+    await sleepUntilMessage(firstLogin,'Mã cán bộ không khớp');
+    assert.equal(firstPasswordPending,true);
+    await firstForm.locator('[name=currentPassword]').fill('123456');
     await firstCode.fill('23');
     await firstForm.locator('[name=password]').fill('abc869');
     await firstForm.getByRole('button',{name:'Lưu mật khẩu'}).click();
@@ -964,22 +976,17 @@ async function run() {
     assert.equal(await changeForm.getByLabel('Email BIDV').inputValue(),provisioned.email);
     assert.equal(await changeForm.getByLabel('Mã OTP').count(),0);
     const employeeCode = changeForm.locator('[name=employeeCode]');
-    await employeeCode.fill('456');
+    assert.equal(await employeeCode.isVisible(),false);
+    assert.ok(await employeeCode.evaluate(el => el.disabled && !el.required));
+    assert.equal(await changeForm.evaluate(form => new FormData(form).has('employeeCode')),false);
     await currentPassword.fill('wrong-password');
     await newPassword.fill('def987');
     await saveChange.click();
-    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại hoặc mã cán bộ không đúng.');
+    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại không đúng.');
     assert.equal(await currentPassword.inputValue(),'');
     assert.equal(await newPassword.inputValue(),'');
     assert.equal(permanentPassword,'abc869');
     assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),sessionBeforeChange);
-    await employeeCode.fill('123');
-    await currentPassword.fill('abc869');
-    await newPassword.fill('def987');
-    await saveChange.click();
-    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại hoặc mã cán bộ không đúng.');
-    assert.equal(permanentPassword,'abc869');
-    await employeeCode.fill('456');
     await currentPassword.fill('abc869');
     await newPassword.fill('def987');
     await saveChange.click();
@@ -993,7 +1000,7 @@ async function run() {
     await changeForm.getByRole('button',{name:'Quay lại workspace'}).click();
     await firstLogin.getByRole('heading',{name:'Hồ sơ của tôi'}).waitFor();
     assert.equal(await firstLogin.evaluate(() => document.documentElement.scrollWidth), width);
-    console.log('PASS provisioning UI: generated/custom temporary passwords, employee code at first login and password change, OTP only for recovery.');
+    console.log('PASS provisioning UI: generated/custom temporary passwords, employee code at first login only, OTP only for recovery.');
     console.log('PASS Supabase approval UI: auto activation, read-only month grid, bulk review, account editing and searchable multi-assignment.');
     console.log('PASS Supabase mocked: admin-only accounts, OTP, activation links, password recovery, reload and expiry, user management, project membership, three selectable roles, live OT confirmation, monthly draft, unit history, signing XLSX, inline calendar and locked period, Excel OT, filter, warning and export.');
   } finally {

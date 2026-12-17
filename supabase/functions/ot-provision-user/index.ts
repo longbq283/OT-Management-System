@@ -50,9 +50,9 @@ Deno.serve(async request => {
 
   if (input.operation === "complete") {
     if (typeof input.currentPassword !== "string" || new TextEncoder().encode(input.currentPassword).length > 72
-      || typeof input.employeeCode !== "string" || !/^[0-9]{8}$/.test(input.employeeCode)) return fail(400, "OT_INVALID");
+      || typeof input.employeeCode !== "string" || !/^[0-9]{1,8}$/.test(input.employeeCode)) return fail(400, "OT_INVALID");
     const { data, error } = await admin.rpc("ot_complete_setup", {
-      p_email: email, p_current: input.currentPassword, p_password: password, p_code: input.employeeCode,
+      p_email: email, p_current: input.currentPassword, p_password: password, p_code: input.employeeCode.padStart(8, "0"),
     });
     if (error) return databaseError(error);
     if (data !== "ok") return fail(data === "OT_PASSWORD_LIMIT" ? 429 : 400, data ?? "OT_INVALID");

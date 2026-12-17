@@ -1,4 +1,4 @@
--- Disposable database after quota-fixture, quota-race and password_code_onboarding.
+-- Disposable database after quota-fixture, quota-race, onboarding and employee_code_first_login_only.
 begin;
 create function pg_temp.check_ok(v boolean) returns void language plpgsql as $$
 begin
@@ -50,10 +50,18 @@ select pg_temp.check_ok(ot_needs_first_password() and not ot_private.is_member('
 set local role service_role;
 select pg_temp.check_ok(ot_check_temporary_password('new@bidv.com.vn','TestOnlyTemp01'));
 select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','New12345',null)='OT_CODE_REQUIRED');
-select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','wrong','New12345','00009999')='OT_BAD_CREDENTIALS');
+select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','wrong','New12345','9999')='OT_TEMP_PASSWORD_INVALID');
+select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','New12345','100009999')='OT_CODE_REQUIRED');
+select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','New12345','12AB')='OT_CODE_REQUIRED');
 select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','New12345','00000001')='OT_CODE_TAKEN');
 select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','TestOnlyTemp01','00009999')='OT_TEMP_PASSWORD_REUSE');
-select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','New12345','00009999')='ok');
+-- Simulate a pre-existing code assigned by an administrator at creation.
+reset role;
+update ot_private.provisioned_accounts set employee_code='00009999' where user_id=auth.uid();
+set local role service_role;
+select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','New12345','12345')='OT_CODE_MISMATCH');
+select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','wrong','New12345','12345')='OT_TEMP_PASSWORD_INVALID');
+select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','New12345','9999')='ok');
 select pg_temp.check_ok(ot_complete_setup('new@bidv.com.vn','TestOnlyTemp01','New123456','00009999')='OT_BAD_CREDENTIALS');
 reset role;
 insert into auth.sessions(id,user_id,created_at) values('44000000-0000-0000-0000-000000000001',auth.uid(),clock_timestamp());
@@ -68,8 +76,10 @@ set local role authenticated;
 select set_config('request.jwt.claims','{"session_id":"44000000-0000-0000-0000-000000000001","amr":[{"method":"password"}]}',true);
 select pg_temp.check_ok(not ot_needs_first_password() and ot_private.is_member('22000000-0000-0000-0000-000000000001'));
 select pg_temp.check_ok(ot_change_password(null,'Other123',null,true)='OT_PASSWORD_SESSION');
-select pg_temp.check_ok(ot_change_password('New12345','Other123','00000001',false)='OT_BAD_CREDENTIALS');
-select pg_temp.check_ok(ot_change_password('New12345','Other123','00009999',false)='ok');
+select pg_temp.check_ok(ot_change_password('Wrong','Other123',null,false)='OT_CURRENT_PASSWORD_INVALID');
+select pg_temp.check_ok(ot_change_password(null,'Other123',null,false)='OT_CURRENT_PASSWORD_INVALID');
+select pg_temp.check_ok(ot_change_password('New12345','New12345',null,false)='same_password');
+select pg_temp.check_ok(ot_change_password('New12345','Other123',null,false)='ok');
 select pg_temp.check_ok(ot_change_password('Other123','Another123','00009999',false)='OT_PASSWORD_SESSION');
 reset role;
 insert into auth.sessions(id,user_id,created_at) values('44000000-0000-0000-0000-000000000002',auth.uid(),clock_timestamp());

@@ -12,6 +12,9 @@ const profiles = [{ id: 'user-fixture', status: 'active', employee_code: '000000
 const memberships = [{ project_id: 'project-fixture', user_id: 'user-fixture', active: true }];
 
 test('normalizes 1–8 ASCII digits as an exact string and restricts signup domain', () => {
+  assert.equal(normalizeEmployeeCode('1234'), '00001234');
+  assert.equal(normalizeEmployeeCode('12345'), '00012345');
+  assert.equal(normalizeEmployeeCode('12345678'), '12345678');
   assert.equal(normalizeEmployeeCode('23'), '00000023');
   assert.equal(normalizeEmployeeCode('00000023'), '00000023');
   for (const invalid of [' 23', '000000023', '2A', '２３', '', 23]) {

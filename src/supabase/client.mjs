@@ -28,7 +28,10 @@ const errorMessages = {
   OT_PASSWORD_SESSION: 'Phiên xác minh đã hết hạn. Hãy đăng nhập lại.',
   OT_CODE_REQUIRED: 'Hãy nhập mã cán bộ của bạn.',
   OT_CODE_TAKEN: 'Mã cán bộ đã được sử dụng. Kiểm tra lại mã hoặc liên hệ quản trị hệ thống.',
-  OT_BAD_CREDENTIALS: 'Mật khẩu hiện tại hoặc mã cán bộ không đúng.',
+  OT_BAD_CREDENTIALS: 'Không xác minh được tài khoản. Hãy đăng nhập lại hoặc liên hệ quản trị viên.',
+  OT_CURRENT_PASSWORD_INVALID: 'Mật khẩu hiện tại không đúng.',
+  OT_TEMP_PASSWORD_INVALID: 'Mật khẩu tạm không đúng. Hãy nhập lại mật khẩu bạn vừa dùng để đăng nhập.',
+  OT_CODE_MISMATCH: 'Mã cán bộ không khớp với mã đã lưu. Hãy kiểm tra lại hoặc liên hệ quản trị viên để đối chiếu hồ sơ.',
   OT_PASSWORD_LIMIT: 'Đã nhập sai nhiều lần. Vui lòng chờ 5 phút rồi thử lại.',
   same_password: 'Mật khẩu mới cần khác mật khẩu hiện tại.',
   OT_GROUP_UNIT: 'Thành viên và người duyệt phải là cán bộ Ban QLPTCB đang hoạt động trong dự án.',
@@ -185,7 +188,7 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
   async function updatePassword(token, current, code, password, recovery) {
     const { result } = await request('/rest/v1/rpc/ot_change_password', {
       method:'POST', token, body: { p_current: current, p_password: password,
-        p_code: recovery && !code ? null : normalizeEmployeeCode(code), p_recovery: recovery }
+        p_code: recovery && code ? normalizeEmployeeCode(code) : null, p_recovery: recovery }
     });
     if (result !== 'ok') {
       const error = Error(errorMessages[result] || 'Chưa đổi được mật khẩu. Hãy thử lại.');
@@ -216,8 +219,8 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       });
       if (result?.changed !== true) throw Error('Chưa đổi được mật khẩu. Hãy thử lại.');
     },
-    async changePassword(currentPassword, employeeCode, password) {
-      await updatePassword(currentSession().token, currentPassword, employeeCode, password, false);
+    async changePassword(currentPassword, password) {
+      await updatePassword(currentSession().token, currentPassword, null, password, false);
     },
     async remindApproval(body) {
       const current = currentSession();
