@@ -402,8 +402,6 @@ async function run() {
     await operator.getByRole('button', { name: 'Lưu và kích hoạt', exact: true }).click();
     await sleepUntilMessage(operator, 'Đã cập nhật duyệt tài khoản.');
     await operator.getByText('Thêm người dùng', { exact: true }).click();
-    await operator.locator('#user-invitation [name=email]').fill('fixture-new@bidv.com.vn');
-    await operator.locator('#user-invitation [name=fullName]').fill('Đăng ký trước giả lập');
     assert.equal(await operator.locator('#user-invitation [name=code]').count(),0);
     assert.equal(await operator.locator('#admin-send-reset').count(),0);
     const provisionForm = operator.locator('#user-invitation');
@@ -413,6 +411,8 @@ async function run() {
     assert.ok(await temporary.evaluate(field => field.validity.tooShort));
     await provisionForm.evaluate(form => form.reset());
     assert.equal(await temporary.inputValue(),'123456');
+    await operator.locator('#user-invitation [name=email]').fill('fixture-new@bidv.com.vn');
+    await operator.locator('#user-invitation [name=fullName]').fill('Đăng ký trước giả lập');
     assert.equal(await provisionForm.locator('fieldset.provision-projects').isVisible(),true);
     const projectsAtCreation = provisionForm.locator('[name=projects]');
     const systemSelectAll = provisionForm.getByRole('checkbox',{name:'Chọn tất cả dự án'});
