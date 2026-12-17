@@ -1,6 +1,6 @@
 import { bindAccountSearch, bindMemberPicker, bindProjectAccountPicker, renderMemberPicker } from './member-picker.js?v=5';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
-import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=15';
+import { normalizeEmail, normalizeEmployeeCode } from './client.mjs?v=20';
 import { esc, option, projectOptions, table } from './ui.mjs';
 
 const labels = { pending: 'Chờ duyệt', active: 'Hoạt động', disabled: 'Đã khóa' };
@@ -10,9 +10,12 @@ function renderProvisionForm(id, projects) {
   return `<form id="${id}">
     <div class="account-grid">
       <label>Họ tên<input name="fullName" maxlength="200" required></label>
-      <label>Mã cán bộ<input name="code" inputmode="numeric" maxlength="8" pattern="[0-9]{1,8}" required></label>
       <label>Email BIDV<input name="email" type="email" maxlength="254" required></label>
-      <label>Mật khẩu tạm<input name="password" type="text" value="123456" minlength="6" maxlength="72" autocomplete="off" required></label>
+      <div class="temporary-field">
+        <label for="${id}-temporary">Mật khẩu tạm</label>
+        <div><input id="${id}-temporary" name="password" type="text" minlength="12" maxlength="72" autocomplete="off" required>
+          <button type="button" data-copy-temp>Sao chép</button></div>
+      </div>
       ${renderUnitPicker({id:id+'-unit',scope:'provisioned-units',label:'Đơn vị (Ban/TT)'})}
     </div>
     <fieldset class="provision-projects">
@@ -29,13 +32,29 @@ function renderProvisionForm(id, projects) {
 
 function renderProvisionSection(id, projects, { ready = true, extra = '' } = {}) {
   return `<details><summary>Thêm người dùng</summary>
-    ${ready ? `<p>Tạo sẵn tài khoản. Cán bộ dùng mật khẩu tạm và xác minh OTP qua email BIDV để đặt mật khẩu mới lần đầu.</p>
+    ${ready ? `<p>Sao chép mật khẩu tạm trước khi tạo và chuyển riêng cho cán bộ. Khi đăng nhập lần đầu, cán bộ tự nhập mã và đổi mật khẩu.</p>
       ${renderProvisionForm(id, projects)}
       ${extra}` : '<p>Chạy tệp 202611260004_user_management.sql trong Supabase SQL Editor, rồi bấm Tải lại dữ liệu.</p>'}
   </details>`;
 }
 
 function bindProvisionForm(form, { action, api, alive, notice, refresh, projectRequired = false }) {
+  function newTemporaryPassword() {
+    form.elements.password.value = 'Ot7-' + crypto.randomUUID().replaceAll('-', '').slice(0, 16);
+  }
+  newTemporaryPassword();
+  const copy = form.querySelector('[data-copy-temp]');
+  copy.onclick = async () => {
+    const password = form.elements.password;
+    try {
+      await navigator.clipboard.writeText(password.value);
+      copy.textContent = 'Đã sao chép';
+    } catch {
+      password.select();
+      notice('Hãy sao chép mật khẩu tạm đang được chọn.');
+    }
+  };
+  form.elements.password.oninput = () => { copy.textContent = 'Sao chép'; };
   const unitPicker = bindUnitPicker(form.querySelector('[data-unit-picker] select'),{scope:'provisioned-units'});
   const all = form.querySelector('[data-select-all-projects]');
   const projects = [...form.querySelectorAll('[name=projects]')];
@@ -60,21 +79,23 @@ function bindProvisionForm(form, { action, api, alive, notice, refresh, projectR
     action(async () => {
       if (projectRequired && !selectedProjects.length) throw Error('Chọn ít nhất một dự án bạn quản lý.');
       const fullName = fields.get('fullName').trim();
-      if (!fullName) throw Error('Vui lòng nhập họ tên đầy đủ.');
+      if ([...fullName].length < 2) throw Error('Họ tên cần ít nhất 2 ký tự.');
       const password = fields.get('password');
-      if ([...password].length < 6 || new TextEncoder().encode(password).length > 72) {
-        throw Error('Mật khẩu tạm cần từ 6 ký tự và tối đa 72 byte.');
+      if ([...password].length < 12 || !/[a-z]/i.test(password) || !/[0-9]/.test(password) || new TextEncoder().encode(password).length > 72) {
+        throw Error('Mật khẩu tạm cần từ 12 ký tự, có chữ và số và tối đa 72 byte.');
       }
       await api.provisionUser({
         email: normalizeEmail(fields.get('email')), fullName,
-        employeeCode: normalizeEmployeeCode(fields.get('code')), password, unit:unitPicker.finish(), projects:selectedProjects
+        employeeCode: null, password, unit:unitPicker.finish(), projects:selectedProjects
       });
       if (!alive()) return;
       form.reset();
+      newTemporaryPassword();
+      copy.textContent = 'Sao chép';
       updateSelection();
       if (refresh) await refresh();
       if (alive()) notice('Đã tạo tài khoản. ' + (selectedProjects.length ? 'Đã phân công vào ' + selectedProjects.length + ' dự án. ' : '') +
-        'Cán bộ cần xác minh OTP và đổi mật khẩu khi vào lần đầu.');
+        'Cán bộ cần nhập mã cán bộ và đổi mật khẩu khi vào lần đầu.');
     });
   };
 }
@@ -97,7 +118,7 @@ export function renderUsers(state) {
   return `<section class="account-card">
     <h2>Quản lý người dùng</h2>
     ${table(['Họ tên', 'Email BIDV', 'Mã cán bộ', ...(managed ? ['Đơn vị (Ban/TT)'] : []), 'Quyền hệ thống', 'Trạng thái'], state.profiles.map(profile => [
-      profile.full_name, profile.email, profile.employee_code || profile.requested_employee_code,
+      profile.full_name, profile.email, profile.employee_code || profile.requested_employee_code || 'Chưa nhập',
       ...(managed ? [profile.organization_unit || '—'] : []),
       profile.role === 'admin' ? 'Quản trị hệ thống' : 'Người dùng', profile.deleted_at ? 'Đã xóa' : managed && profile.status === 'pending' ? 'Chưa kích hoạt' : labels[profile.status]]))}
     ${managed && people.length ? `<details open><summary>Chỉnh sửa và quản lý tài khoản</summary>
@@ -111,7 +132,6 @@ export function renderUsers(state) {
         <div id="admin-organization-unit"></div>
         <div class="account-actions">
           <button class="primary" type="submit" disabled>Lưu chỉnh sửa</button>
-          <button id="admin-send-reset" type="button" disabled>Gửi mã đặt lại mật khẩu</button>
           <button id="admin-lock-account" type="button" disabled>Tạm khóa tài khoản</button>
           <button id="admin-delete-account" type="button" disabled>Xóa tài khoản</button>
         </div>
@@ -149,7 +169,6 @@ function bindAccountEditor(root,state,{ action,api,refresh,alive,notice }) {
   const form = root.querySelector('#admin-account');
   if (!form) return;
   const unit = form.querySelector('#admin-organization-unit');
-  const reset = form.querySelector('#admin-send-reset');
   const lock = form.querySelector('#admin-lock-account');
   let selected;
   let unitPicker;
@@ -159,7 +178,6 @@ function bindAccountEditor(root,state,{ action,api,refresh,alive,notice }) {
     form.elements.code.value = selected?.employee_code || selected?.requested_employee_code || '';
     form.elements.email.value = selected?.email ?? '';
     for (const button of form.querySelectorAll('.account-actions button')) button.disabled = !selected;
-    reset.disabled = !selected || selected.status === 'disabled';
     lock.disabled = !selected || selected.status === 'pending';
     lock.textContent = selected?.status === 'disabled' ? 'Mở khóa tài khoản' : 'Tạm khóa tài khoản';
     unit.replaceChildren();
@@ -180,14 +198,6 @@ function bindAccountEditor(root,state,{ action,api,refresh,alive,notice }) {
     });
   };
   form.onsubmit = event => { event.preventDefault(); void action(() => update('edit','Đã lưu hồ sơ tài khoản.')); };
-  reset.onclick = () => {
-    if (!selected || !window.confirm('Gửi mã đặt lại mật khẩu tới ' + selected.email + '?')) return;
-    const email = selected.email;
-    void action(async () => {
-      await api.sendPasswordReset(email);
-      if (alive()) notice('Đã yêu cầu gửi mã đặt lại mật khẩu đến email BIDV.');
-    });
-  };
   lock.onclick = () => {
     if (!selected) return;
     const unlocking = selected.status === 'disabled';
@@ -289,7 +299,7 @@ export function bindProjectMembers(root, state, { action, api, alive, notice, ex
     }
     if (!alive() || !roster.isConnected || requested !== version) return;
     roster.innerHTML = `${table(['Mã cán bộ', 'Họ tên', 'Trạng thái'],
-      rows.map(item => [item.employee_code, item.full_name, labels[item.status]]))}
+      rows.map(item => [item.employee_code || 'Chưa nhập', item.full_name, item.status === 'pending' ? 'Chưa kích hoạt' : labels[item.status]]))}
       <form id="team-add" class="month-actions">
         ${candidates ? renderMemberPicker() : '<label>Mã cán bộ đã kích hoạt<input name="code" required maxlength="8" inputmode="numeric" pattern="[0-9]{1,8}"></label>'}
         <button class="primary">Thêm vào dự án</button>
@@ -297,7 +307,7 @@ export function bindProjectMembers(root, state, { action, api, alive, notice, ex
       ${renderProvisionSection('team-activation', state.projects)}
       ${rows.length ? `<form id="team-remove" class="month-actions">
         <select name="user" required><option value="">Chọn thành viên</option>
-        ${rows.map(item => option(item.user_id, item.full_name + ' · ' + item.employee_code)).join('')}</select>
+        ${rows.map(item => option(item.user_id, item.full_name + ' · ' + (item.employee_code || 'Chưa nhập mã'))).join('')}</select>
         <button>Gỡ khỏi dự án</button>
       </form>` : ''}`;
     bindProvisionForm(roster.querySelector('#team-activation'), { action, api, alive, notice, refresh:load, projectRequired:true });

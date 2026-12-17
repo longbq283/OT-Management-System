@@ -8,8 +8,8 @@
   <title>Tài khoản · OT Workspace</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/css/style.css">
-  <link rel="stylesheet" href="./assets/css/supabase-workspace.css?v=25">
-  <script type="module" src="./assets/js/supabase-auth-check.js?v=33"></script>
+  <link rel="stylesheet" href="./assets/css/supabase-workspace.css?v=26">
+  <script type="module" src="./assets/js/supabase-auth-check.js?v=34"></script>
 </head>
 <body>
   <header class="account-header">
@@ -35,11 +35,11 @@
       <div class="auth-panel">
         <nav class="account-nav" aria-label="Thao tác tài khoản">
           <button type="button" data-auth="login">Đăng nhập</button>
-          <button type="button" data-auth="register">Đăng ký</button>
           <button type="button" data-auth="set-password">Quên mật khẩu</button>
         </nav>
         <form id="login" class="account-card">
           <h1>Đăng nhập</h1>
+          <p class="auth-tip">Dùng tài khoản do quản trị viên cấp. Lần đầu đăng nhập, hãy chuẩn bị mã cán bộ và mật khẩu tạm.</p>
           <label>Email BIDV<input name="email" type="email" autocomplete="username" placeholder="ten@bidv.com.vn" required></label>
           <div class="password-field">
             <label for="login-password">Mật khẩu</label>
@@ -50,40 +50,24 @@
           </div>
           <button type="submit" class="primary">Đăng nhập <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
         </form>
-        <form id="register" class="account-card" hidden>
-          <h1>Đăng ký</h1>
-          <label>Email BIDV<input name="email" type="email" autocomplete="email" required></label>
-          <fieldset id="signup-fields">
-            <label>Họ tên đầy đủ<input name="fullName" autocomplete="name" maxlength="200" required></label>
-            <label>Mã cán bộ<input name="employeeCode" inputmode="numeric" pattern="[0-9]{1,8}" maxlength="8" required></label>
-            <label>Mật khẩu<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
-          </fieldset>
-          <fieldset id="signup-otp" hidden disabled>
-            <label>Mã OTP đăng ký<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required></label>
-          </fieldset>
-          <div class="account-actions">
-            <button id="signup-submit" class="primary">Đăng ký</button>
-            <button id="open-otp" type="button" aria-controls="signup-otp">Đã đăng ký? Nhập mã OTP</button>
-            <button id="resend" type="button" hidden>Gửi lại mã OTP</button>
-            <button id="edit-signup" type="button" hidden>Sửa thông tin đăng ký</button>
-          </div>
-        </form>
         <form id="set-password" class="account-card" hidden>
           <h1 id="password-heading">Đặt mật khẩu</h1>
           <label>Email BIDV<input name="email" type="email" autocomplete="email" required></label>
+          <button type="button" id="send-password-reset">Gửi mã đặt lại mật khẩu</button>
           <label>Mã OTP<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required></label>
-          <label>Mật khẩu mới<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
+          <label hidden id="recovery-code">Mã cán bộ<input name="employeeCode" inputmode="numeric" pattern="[0-9]{1,8}" maxlength="8" autocomplete="off" placeholder="Nhập 1–8 chữ số"></label>
+          <label>Mật khẩu mới<input name="password" type="password" placeholder="Từ 6 ký tự" autocomplete="new-password" minlength="6" maxlength="72" required></label>
           <div class="account-actions">
             <button class="primary">Lưu mật khẩu</button>
-            <button type="button" id="send-password-reset">Gửi mã đặt lại mật khẩu</button>
-            <button type="button" id="cancel-first-password" hidden>Quay lại đăng nhập</button>
           </div>
         </form>
         <form id="change-account-password" class="account-card" hidden>
           <h1>Đổi mật khẩu</h1>
+          <p id="change-tip" class="auth-tip"></p>
           <label>Email BIDV<input name="email" type="email" autocomplete="username" readonly></label>
           <label>Mật khẩu hiện tại<input name="currentPassword" type="password" autocomplete="current-password" required></label>
-          <label>Mật khẩu mới<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
+          <label>Mã cán bộ<input name="employeeCode" inputmode="numeric" pattern="[0-9]{1,8}" maxlength="8" autocomplete="off" placeholder="Nhập 1–8 chữ số" required></label>
+          <label>Mật khẩu mới<input name="password" type="password" placeholder="Từ 6 ký tự" autocomplete="new-password" minlength="6" maxlength="72" required></label>
           <div class="account-actions">
             <button id="change-password-submit" class="primary">Lưu mật khẩu</button>
             <button id="cancel-password-change" type="button">Quay lại workspace</button>
@@ -92,7 +76,7 @@
         <form id="activate-account" class="account-card" hidden>
           <h1>Kích hoạt tài khoản</h1>
           <p>Đặt mật khẩu để kích hoạt tài khoản OT Workspace của bạn.</p>
-          <label>Mật khẩu mới<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
+          <label>Mật khẩu mới<input name="password" type="password" placeholder="Từ 6 ký tự" autocomplete="new-password" minlength="6" maxlength="72" required></label>
           <button class="primary">Kích hoạt tài khoản</button>
         </form>
         <a class="legacy-link" href="./?legacy=1#/backup">Mở bản cục bộ để sao lưu dữ liệu cũ</a>

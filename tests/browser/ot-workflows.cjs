@@ -114,7 +114,8 @@ async function main() {
     const password = member.locator('#login-password');
     await member.locator('#toggle-password').click();
     assert.equal(await password.getAttribute('type'),'text');
-    await member.locator('[data-auth=register]').click();
+    assert.equal(await member.locator('[data-auth=register],#register').count(),0);
+    await member.locator('[data-auth=set-password]').click();
     await fits(member);
     await member.locator('[data-auth=login]').click();
     assert.equal(await password.getAttribute('type'),'password');

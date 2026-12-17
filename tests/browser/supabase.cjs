@@ -35,11 +35,7 @@ const memberships = [{ project_id: 'pr-b', user_id: account.id, active: true },
 const calendars = [{ project_id: 'pr-b', year: 2026, month: 11, days: Array(30).fill('NT'), limit_minutes: [720, 780, ...Array(28).fill(120)] }];
 const calls = [];
 const passwordSetupToken = 'fixture-password-setup';
-let networkError = false;
-let duplicate = false;
-let signupFailure;
 let recoveryFailure;
-let verifyCurrentFixture = false;
 let managedFixture = false;
 let rejectProjectAdminFor;
 const joined = { id:'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', email:'fixture-join@bidv.com.vn',
@@ -69,6 +65,15 @@ async function routeRequest(route) {
   if (endpoint.endsWith('/ot-provision-user')) {
     if (fields.operation === 'check') return send({ requiresChange:firstPasswordPending &&
       fields.email === provisioned.email && fields.password === '123456' });
+    if (fields.operation === 'complete') {
+      assert.equal(token,undefined);
+      assert.equal(fields.email,provisioned.email);
+      if (!firstPasswordPending || fields.currentPassword !== '123456') return send({code:'OT_BAD_CREDENTIALS'},400);
+      if (fields.employeeCode !== '00000456') return send({code:'OT_CODE_TAKEN'},400);
+      permanentPassword = fields.password;
+      firstPasswordPending = false;
+      return send({changed:true});
+    }
     assert.equal(fields.operation,'create_with_projects');
     assert.ok(actor === admin || fields.projects.length && fields.projects.every(id =>
       projectAdmins.some(grant => grant.active && grant.user_id === actor?.id && grant.project_id === id)));
@@ -79,16 +84,17 @@ async function routeRequest(route) {
     return send({ created:true });
   }
   if (endpoint.endsWith('/ot_needs_first_password')) return send(actor === provisioned && firstPasswordPending);
-  if (endpoint.endsWith('/ot_validate_first_password')) {
-    assert.equal(token,passwordSetupToken);
-    return send(recoveryEmail === provisioned.email && firstPasswordPending);
-  }
-  if (endpoint.endsWith('/ot_finish_first_password')) {
-    assert.equal(token,passwordSetupToken);
-    assert.equal(recoveryEmail,provisioned.email);
-    assert.equal(fields.p_password,permanentPassword);
-    firstPasswordPending = false;
-    return send(true);
+  if (endpoint.endsWith('/ot_change_password')) {
+    if (fields.p_recovery) {
+      assert.equal(token,passwordSetupToken);
+      assert.equal(fields.p_current,null);
+      assert.equal(fields.p_password,'Fixture-new-password');
+      return send('ok');
+    }
+    assert.equal(actor,provisioned);
+    if (fields.p_code !== provisioned.employee_code || fields.p_current !== permanentPassword) return send('OT_BAD_CREDENTIALS');
+    permanentPassword = fields.p_password;
+    return send('ok');
   }
   if (endpoint.endsWith('/recover')) return recoveryFailure
     ? send(recoveryFailure.body, recoveryFailure.status) : send({});
@@ -101,31 +107,11 @@ async function routeRequest(route) {
     const user = [invited, provisioned].find(person => person.email === recoveryEmail);
     return fields.token === '234567' ? send({ access_token: passwordSetupToken, user }) : send({ error_code: 'otp_expired' }, 403);
   }
-  if (endpoint.endsWith('/auth/v1/user') && req.method() === 'PUT') {
-    if (token === 'fixture-current-password-check') {
-      assert.equal(fields.current_password,permanentPassword);
-      permanentPassword = fields.password;
-      return send({});
-    }
-    assert.equal(token, passwordSetupToken);
-    if (recoveryEmail === provisioned.email) permanentPassword = fields.password;
-    else assert.equal(fields.password, 'Fixture-new-password');
-    return send({});
-  }
-  if (endpoint.endsWith('/signup')) {
-    if (networkError) return route.abort();
-    if (signupFailure) return send(signupFailure, 500);
-    return send({ user: { id: account.id }, identities: duplicate ? [] : [{}] });
-  }
-  if (endpoint.endsWith('/resend')) return send({});
-  if (endpoint.endsWith('/verify')) return fields.token === '123456' ? send(session(account)) : send({ error_code: 'otp_expired' }, 403);
   if (endpoint.endsWith('/token')) {
     if (fields.email === provisioned.email) {
       if (allowPasswordGrantBeforeSetup && firstPasswordPending && fields.password === '123456') return send(session(provisioned));
       if (fields.password !== permanentPassword) return send({error_code:'invalid_credentials'},400);
-      const result = session(provisioned);
-      if (verifyCurrentFixture) result.access_token = 'fixture-current-password-check';
-      return send(result);
+      return send(session(provisioned));
     }
     return send(session([admin,account,missing,invited,joined].find(user => user.email === fields.email)));
   }
@@ -369,81 +355,12 @@ async function run() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base + '/kiem-tra-tai-khoan.html');
-    await page.getByRole('button', { name: 'Đăng ký', exact: true }).first().click();
-    const register = page.locator('#register');
-    await register.locator('[name=email]').fill('fixture-user@example.invalid');
-    await register.locator('[name=fullName]').fill(account.full_name);
-    await register.locator('[name=employeeCode]').fill('23');
-    const registerButton = register.locator('#signup-submit');
-    const otp = register.locator('[name=otp]');
-    assert.equal(await otp.isVisible(), false);
-    assert.equal(await page.locator('[data-auth="verify"]').count(), 0);
-    async function submitRegistration() {
-      await register.locator('[name=password]').fill('Fixture-test-password');
-      await registerButton.click();
-    }
-    await submitRegistration();
+    assert.equal(await page.locator('[data-auth=register],#register').count(),0);
+    await login(page,{email:'fixture-user@example.invalid'});
     await sleepUntilMessage(page, 'Vui lòng dùng địa chỉ @bidv.com.vn.');
     assert.equal(calls.length, 0);
-    await register.locator('[name=email]').fill(account.email);
-    networkError = true;
-    await submitRegistration();
-    await sleepUntilMessage(page, 'Không kết nối được');
-    networkError = false;
-    signupFailure = { error_code: 'unexpected_failure', msg: 'Database error saving new user' };
-    await submitRegistration();
-    await sleepUntilMessage(page, 'Postgres Logs và trigger tạo hồ sơ OT');
-    assert.match(await page.locator('#error').innerText(), /HTTP 500.*fixture-request-id/);
-    assert.equal(await otp.isVisible(), false);
-    assert.equal(await register.locator('[name=fullName]').inputValue(), account.full_name);
-    assert.equal(await register.locator('[name=employeeCode]').inputValue(), '23');
-    assert.equal(await register.locator('[name=password]').inputValue(), '');
-
-    signupFailure = { error_code: 'unexpected_failure', msg: 'Error sending confirmation email' };
-    await submitRegistration();
-    await sleepUntilMessage(page, 'kiểm tra SMTP trong Auth Logs');
-    signupFailure = { error_code: 'hook_timeout' };
-    await submitRegistration();
-    await sleepUntilMessage(page, 'kiểm tra Auth Hook và Auth Logs');
-    signupFailure = { error_code: 'unexpected_failure', msg: 'Internal fixture-only detail' };
-    await submitRegistration();
-    await sleepUntilMessage(page, 'Auth Logs của yêu cầu POST /signup');
-    assert.doesNotMatch(await page.locator('#error').innerText(), /fixture-only detail/);
-    signupFailure = undefined;
-
-    const requestsBeforeRecovery = calls.length;
-    await register.locator('#open-otp').click();
-    await otp.waitFor();
-    assert.equal(calls.length, requestsBeforeRecovery);
-    await register.locator('#edit-signup').click();
-    assert.equal(await otp.isVisible(), false);
-    assert.equal(await register.locator('[name=email]').isEditable(), true);
-
-    duplicate = true;
-    await submitRegistration();
-    await sleepUntilMessage(page, 'Email đã đăng ký');
-    duplicate = false;
-    await submitRegistration();
-    await otp.waitFor();
-    assert.equal(await register.getByRole('heading', { name: 'Đăng ký', exact: true }).isVisible(), true);
-    assert.equal(await page.locator('[data-auth="register"]').getAttribute('aria-current'), 'true');
-    assert.equal(await register.locator('[name=email]').inputValue(), account.email);
-    assert.equal(await register.locator('[name=email]').isEditable(), false);
-    assert.equal(await register.locator('[name=employeeCode]').inputValue(), '23');
-    assert.equal(await otp.evaluate(el => el === document.activeElement), true);
-    assert.deepEqual(calls.find(call => call.endpoint.endsWith('/signup')).fields.data,
-      { full_name: account.full_name, employee_code: '00000023' });
-    await page.locator('#resend').click();
-    await sleepUntilMessage(page, 'Đã yêu cầu gửi lại mã');
-    assert.deepEqual(calls.find(call => call.endpoint.endsWith('/resend')).fields,
-      { email: account.email, type: 'signup' });
-    await otp.fill('654321');
-    await otp.press('Enter');
-    await sleepUntilMessage(page, 'Mã OTP không đúng hoặc đã hết hạn');
-    await otp.fill('123456');
-    await otp.press('Enter');
+    await login(page,account);
     await sleepUntilMessage(page, 'Chờ quản trị viên duyệt');
-    assert.equal(calls.find(call => call.endpoint.endsWith('/verify')).fields.type, 'signup');
     assert.equal(await page.locator('#ot-workspace').isVisible(), false);
     await page.locator('#logout').click();
     await sleepUntilMessage(page, 'Đã đăng xuất');
@@ -485,9 +402,10 @@ async function run() {
     await operator.getByText('Thêm người dùng', { exact: true }).click();
     await operator.locator('#user-invitation [name=email]').fill('fixture-new@bidv.com.vn');
     await operator.locator('#user-invitation [name=fullName]').fill('Đăng ký trước giả lập');
-    await operator.locator('#user-invitation [name=code]').fill('456');
-    assert.equal(await operator.locator('#user-invitation [name=password]').inputValue(),'123456');
-    assert.equal(await operator.locator('#user-invitation [name=password]').getAttribute('minlength'),'6');
+    assert.equal(await operator.locator('#user-invitation [name=code]').count(),0);
+    assert.equal(await operator.locator('#admin-send-reset').count(),0);
+    const generated = await operator.locator('#user-invitation [name=password]').inputValue();
+    assert.match(generated,/^Ot7-[a-f0-9]{16}$/);
     const provisionForm = operator.locator('#user-invitation');
     assert.equal(await provisionForm.locator('fieldset.provision-projects').isVisible(),true);
     const projectsAtCreation = provisionForm.locator('[name=projects]');
@@ -503,8 +421,8 @@ async function run() {
     await sleepUntilMessage(operator, 'Đã phân công vào 2 dự án.');
     assert.deepEqual(provisionCalls[0].projects,['pr-a','pr-b']);
     assert.ok(memberships.some(item => item.project_id === 'pr-b' && item.user_id === provisioned.id && item.active));
-    assert.equal(provisionCalls[0].employeeCode,'00000456');
-    assert.equal(provisionCalls[0].password,'123456');
+    assert.equal(provisionCalls[0].employeeCode,null);
+    assert.equal(provisionCalls[0].password,generated);
     assert.equal(calls.filter(call=>call.endpoint.endsWith('/recover')).length,mailBeforeProvision);
 
     await operator.getByText('Phân công dự án', { exact: true }).click();
@@ -742,8 +660,8 @@ async function run() {
     const projectActivation = page.locator('#team-activation');
     await projectActivation.locator('[name=email]').fill('fixture-scoped@bidv.com.vn');
     await projectActivation.locator('[name=fullName]').fill('Tạo sẵn trong dự án');
-    await projectActivation.locator('[name=code]').fill('459');
-    await projectActivation.locator('[name=password]').fill('scoped');
+    assert.equal(await projectActivation.locator('[name=code]').count(),0);
+    await projectActivation.locator('[name=password]').fill('Scoped-account77');
     await projectActivation.locator('#team-activation-unit').selectOption('Ban QLPTCB');
     assert.equal(await projectActivation.locator('fieldset.provision-projects').isVisible(),true);
     const projectSelectAll = projectActivation.getByRole('checkbox',{name:'Chọn tất cả dự án'});
@@ -753,7 +671,7 @@ async function run() {
     assert.equal(await projectActivation.locator('[name=projects]:checked').count(),2);
     await projectActivation.getByRole('button', { name: 'Tạo tài khoản' }).click();
     await sleepUntilMessage(page, 'Đã phân công vào 2 dự án.');
-    assert.ok(provisionCalls.some(item => item.projects.join(',') === 'pr-a,pr-b' && item.password === 'scoped' && item.unit === 'Ban QLPTCB'));
+    assert.ok(provisionCalls.some(item => item.projects.join(',') === 'pr-a,pr-b' && item.password === 'Scoped-account77' && item.unit === 'Ban QLPTCB'));
     projectAdmins.find(item => item.project_id === 'pr-b' && item.user_id === account.id).active = false;
     invitations.push({email:invited.email,full_name:invited.full_name,employee_code:invited.requested_employee_code,project_id:'pr-a'});
     await page.locator('#team-add [name=code]').fill('1');
@@ -991,20 +909,20 @@ async function run() {
     const firstLogin = await context.newPage();
     await firstLogin.goto(base + '/kiem-tra-tai-khoan.html');
     const loginForm = firstLogin.locator('#login');
-    const firstForm = firstLogin.locator('#set-password');
+    const firstForm = firstLogin.locator('#change-account-password');
     async function signInForFirstPassword() {
       const start = calls.length;
       await loginForm.locator('[name=email]').fill(provisioned.email);
       await loginForm.locator('[name=password]').fill('123456');
       await loginForm.getByRole('button',{name:'Đăng nhập'}).click();
       await firstLogin.getByRole('heading',{name:'Đổi mật khẩu lần đầu',exact:true}).waitFor();
-      await sleepUntilMessage(firstLogin,'Kiểm tra email BIDV để lấy OTP');
+      await firstForm.getByText(/Nhập lại mật khẩu tạm/).waitFor();
       assert.equal(await firstLogin.locator('#ot-workspace').isVisible(),false);
       assert.equal(await firstLogin.locator('#change-password').isVisible(),false);
       assert.equal(await firstLogin.locator('.account-nav').isVisible(),false);
-      assert.equal(await firstForm.locator('[name=otp]').isVisible(),true);
+      assert.equal(await firstForm.locator('[name=otp]').isVisible(),false);
       assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),null);
-      assert.deepEqual(calls.slice(start).filter(call => call.endpoint.endsWith('/recover')).map(call => call.fields.email),[provisioned.email]);
+      assert.deepEqual(calls.slice(start).filter(call => call.endpoint.endsWith('/recover')).map(call => call.fields.email),[]);
     }
     allowPasswordGrantBeforeSetup = true;
     await signInForFirstPassword();
@@ -1012,7 +930,22 @@ async function run() {
     await loginForm.waitFor();
     allowPasswordGrantBeforeSetup = false;
     await signInForFirstPassword();
-    await firstForm.locator('[name=otp]').fill('234567');
+    for (const [width,height] of [[320,568],[360,780],[768,1024],[844,390],[1440,900]]) {
+      await firstLogin.setViewportSize({width,height});
+      assert.equal(await firstLogin.evaluate(() => document.documentElement.scrollWidth), width);
+      assert.ok(await firstForm.evaluate(el=>el.closest('#auth').scrollHeight<=el.closest('#auth').clientHeight+1));
+    }
+    await firstLogin.setViewportSize({width,height:844});
+    const firstCode = firstForm.locator('[name=employeeCode]');
+    assert.ok(await firstCode.evaluate(el=>el.validity.valueMissing));
+    await firstForm.locator('[name=currentPassword]').fill('123456');
+    await firstCode.fill('23');
+    await firstForm.locator('[name=password]').fill('abc869');
+    await firstForm.getByRole('button',{name:'Lưu mật khẩu'}).click();
+    await sleepUntilMessage(firstLogin,'Mã cán bộ đã được sử dụng');
+    assert.equal(firstPasswordPending,true);
+    await firstForm.locator('[name=currentPassword]').fill('123456');
+    await firstCode.fill('456');
     await firstForm.locator('[name=password]').fill('abc869');
     await firstForm.getByRole('button',{name:'Lưu mật khẩu'}).click();
     await sleepUntilMessage(firstLogin,'Đã lưu mật khẩu.');
@@ -1030,15 +963,23 @@ async function run() {
     const saveChange = changeForm.getByRole('button',{name:'Lưu mật khẩu'});
     assert.equal(await changeForm.getByLabel('Email BIDV').inputValue(),provisioned.email);
     assert.equal(await changeForm.getByLabel('Mã OTP').count(),0);
+    const employeeCode = changeForm.locator('[name=employeeCode]');
+    await employeeCode.fill('456');
     await currentPassword.fill('wrong-password');
     await newPassword.fill('def987');
     await saveChange.click();
-    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại không đúng.');
+    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại hoặc mã cán bộ không đúng.');
     assert.equal(await currentPassword.inputValue(),'');
     assert.equal(await newPassword.inputValue(),'');
     assert.equal(permanentPassword,'abc869');
     assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),sessionBeforeChange);
-    verifyCurrentFixture = true;
+    await employeeCode.fill('123');
+    await currentPassword.fill('abc869');
+    await newPassword.fill('def987');
+    await saveChange.click();
+    await sleepUntilMessage(firstLogin,'Mật khẩu hiện tại hoặc mã cán bộ không đúng.');
+    assert.equal(permanentPassword,'abc869');
+    await employeeCode.fill('456');
     await currentPassword.fill('abc869');
     await newPassword.fill('def987');
     await saveChange.click();
@@ -1046,16 +987,15 @@ async function run() {
     assert.equal(permanentPassword,'def987');
     assert.equal(await firstLogin.evaluate(() => sessionStorage.getItem('ot-workspace:session')),null);
     assert.equal(calls.slice(changeStart).some(call => /\/(recover|verify|reauthenticate)$/.test(call.endpoint)),false);
-    verifyCurrentFixture = false;
     await loginForm.locator('[name=password]').fill('def987');
     await loginForm.getByRole('button',{name:'Đăng nhập'}).click();
     await openChange.click();
     await changeForm.getByRole('button',{name:'Quay lại workspace'}).click();
     await firstLogin.getByRole('heading',{name:'Hồ sơ của tôi'}).waitFor();
     assert.equal(await firstLogin.evaluate(() => document.documentElement.scrollWidth), width);
-    console.log('PASS provisioning UI: default/custom temporary passwords, no mail on create, OTP and six-character password at first sign-in, and password change button.');
+    console.log('PASS provisioning UI: generated/custom temporary passwords, employee code at first login and password change, OTP only for recovery.');
     console.log('PASS Supabase approval UI: auto activation, read-only month grid, bulk review, account editing and searchable multi-assignment.');
-    console.log('PASS Supabase mocked: registration, OTP, activation links, password recovery, reload and expiry, user management, project membership, three selectable roles, live OT confirmation, monthly draft, unit history, signing XLSX, inline calendar and locked period, Excel OT, filter, warning and export.');
+    console.log('PASS Supabase mocked: admin-only accounts, OTP, activation links, password recovery, reload and expiry, user management, project membership, three selectable roles, live OT confirmation, monthly draft, unit history, signing XLSX, inline calendar and locked period, Excel OT, filter, warning and export.');
   } finally {
     await browser?.close();
     server.kill();

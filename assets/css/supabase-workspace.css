@@ -250,7 +250,7 @@ body:has(#logout[hidden]) .account-header { display:none; }
 .auth-art img { border:1px solid #b6ebbb66; border-radius:12px; }
 .auth-art p { margin:.35em 0 0 3px; font-size:18px; color:#e0f4df; }
 .auth-panel { padding:clamp(26px,4vw,54px); align-self:center; min-width:0; }
-#auth .account-nav { display:grid; grid-template-columns:1fr .85fr 1.3fr; background:#edf3f0; border-radius:12px; padding:4px; gap:2px; margin-bottom:28px; }
+#auth .account-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); background:#edf3f0; border-radius:12px; padding:4px; gap:2px; margin-bottom:28px; }
 #auth .account-nav button { padding:4px; border:0; background:transparent; color:#456256; }
 #auth .account-nav button[aria-current="true"] { color:#095843; background:white; box-shadow:0 1px 5px #1639241f; }
 #auth .account-card { padding:0; margin:0; border:0; box-shadow:none; }
@@ -598,3 +598,53 @@ body:has(#logout[hidden]) .account-header { display:none; }
 /* Keep editors within reach even with a large roster. */
 #pane-management .table-wrap, #team-roster > .table-wrap { max-height:min(40dvh,360px); }
 #pane-management .table-wrap th, #team-roster > .table-wrap th { position:sticky; top:0; }
+
+/* Let forms reflow within the available width, including split screen and zoom. */
+.account-main, .account-main :is(form,fieldset,.account-grid > *, .account-card, .workspace-menu, .workspace-role-options > *) {
+  min-inline-size:0;
+}
+.account-main :is(input,select,textarea,button) { max-inline-size:100%; }
+.account-main dialog { max-inline-size:calc(100% - 2 * var(--gutter)); max-block-size:calc(100dvh - 2 * var(--gutter)); }
+.account-header-inner { flex-wrap:wrap; padding-block:6px; }
+.account-header-actions { margin-inline-start:auto; }
+#auth { flex-shrink:0; }
+#auth h1 { font-size:clamp(21px,3vw,26px); margin-bottom:14px; }
+#auth .auth-tip { margin:0 0 18px; line-height:1.5; color:#49625b; }
+#auth input[readonly] { background:#f2f6f4; color:#38574e; }
+#auth #send-password-reset { width:100%; margin:0 0 16px; background:#eaf5f0; color:#095843; }
+#auth .account-nav[hidden], #auth [hidden] { display:none; }
+#auth:has(#login[hidden]) .legacy-link { display:none; }
+#auth:has(#change-account-password:not([hidden])) .auth-panel { padding-block:clamp(16px,3vh,32px); }
+@media (max-height:740px), (max-width:480px) {
+  #auth { min-height:0; }
+  #auth .account-nav { margin-bottom:14px; }
+  #auth label, #auth .auth-tip { margin-bottom:10px; }
+  .auth-panel { padding-block:16px; }
+  .auth-art { padding-block:16px; }
+  .account-footer { padding:8px; }
+  .account-main:has(#auth:not([hidden])) { margin-block:10px; }
+}
+@media (max-height:500px) {
+  .account-main:has(#auth:not([hidden])) { justify-content:flex-start; }
+  .workspace-menu, .workspace-menu .workspace-panes { position:static; }
+  .auth-art p { display:none; }
+}
+@media (max-width:340px) {
+  .account-main :is(.account-grid,#report-form .account-grid,#calendar-scope):has(> .ot-year) {
+    grid-template-columns:minmax(0,1fr);
+  }
+}
+.temporary-field { margin-bottom:.8rem; }
+.temporary-field > div { display:flex; align-items:center; gap:6px; }
+.temporary-field input { flex:1; min-width:0; }
+.temporary-field button { padding-inline:8px; }
+.temporary-field label { margin-bottom:6px; }
+/* Prioritise the form and both actions on small phones. */
+@media (max-width:800px) and (max-height:724px) {
+  #auth:has(#change-account-password:not([hidden])) .auth-art { display:none; }
+  #auth #change-account-password label { gap:2px; margin-bottom:6px; }
+  #auth #change-account-password :is(h1,.auth-tip) { margin-bottom:6px; }
+  #auth #change-account-password input { min-height:44px; }
+  #auth #change-account-password .account-actions { gap:4px; }
+  #auth #change-account-password button { min-height:44px; margin:0; }
+}

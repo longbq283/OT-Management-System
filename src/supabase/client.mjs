@@ -24,7 +24,12 @@ const errorMessages = {
   OT_PROVISION_PROJECT_MIGRATION: 'Cần chạy migration 202612010002 trên Supabase để phân công nhiều dự án khi tạo tài khoản.',
   OT_PROVISION_AUTH: 'Supabase Auth chưa tạo được tài khoản. Kiểm tra nhật ký Auth và thử lại.',
   OT_TEMP_PASSWORD_REUSE: 'Hãy chọn mật khẩu mới khác mật khẩu tạm và khác 123456.',
-  OT_FIRST_PASSWORD_REQUIRED: 'Cần xác minh OTP và đổi mật khẩu trước khi sử dụng OT Workspace.',
+  OT_FIRST_PASSWORD_REQUIRED: 'Cần nhập mã cán bộ và đổi mật khẩu trước khi sử dụng OT Workspace.',
+  OT_PASSWORD_SESSION: 'Phiên xác minh đã hết hạn. Hãy đăng nhập lại.',
+  OT_CODE_REQUIRED: 'Hãy nhập mã cán bộ của bạn.',
+  OT_CODE_TAKEN: 'Mã cán bộ đã được sử dụng. Kiểm tra lại mã hoặc liên hệ quản trị hệ thống.',
+  OT_BAD_CREDENTIALS: 'Mật khẩu hiện tại hoặc mã cán bộ không đúng.',
+  OT_PASSWORD_LIMIT: 'Đã nhập sai nhiều lần. Vui lòng chờ 5 phút rồi thử lại.',
   same_password: 'Mật khẩu mới cần khác mật khẩu hiện tại.',
   OT_GROUP_UNIT: 'Thành viên và người duyệt phải là cán bộ Ban QLPTCB đang hoạt động trong dự án.',
   OT_GROUP_TRANSFER: 'Cán bộ đã thuộc nhóm khác. Hãy tải lại danh sách trước khi chuyển.',
@@ -33,7 +38,7 @@ const errorMessages = {
   OT_APPROVAL_STALE: 'Phiếu hoặc bảng OT đã thay đổi. Hãy tải lại dữ liệu trước khi xử lý.',
   email_exists: 'Email đã đăng ký. Hãy đăng nhập hoặc gửi lại mã nếu chưa xác nhận.',
   user_already_exists: 'Email đã đăng ký. Hãy đăng nhập hoặc gửi lại mã nếu chưa xác nhận.',
-  email_not_confirmed: 'Email chưa xác nhận. Hãy gửi lại và nhập mã OTP đăng ký.',
+  email_not_confirmed: 'Email chưa xác nhận. Vui lòng liên hệ quản trị viên.',
   invalid_credentials: 'Email hoặc mật khẩu không đúng.',
   otp_expired: 'Mã OTP không đúng hoặc đã hết hạn. Bạn có thể gửi lại mã.',
   invalid_otp: 'Mã OTP không đúng hoặc đã hết hạn. Bạn có thể gửi lại mã.',
@@ -72,21 +77,6 @@ const errorMessages = {
   OT_MEMBER_MISSING: 'Tài khoản không còn là thành viên của dự án này.',
   OT_CONFIRM: 'Tài khoản phải xác nhận email trước khi được duyệt.'
 };
-
-function signupServerMessage(response, result, code) {
-  const details = [result?.message, result?.msg, result?.error_description]
-    .filter(value => typeof value === 'string').join(' ');
-  let message = 'Máy chủ Supabase báo lỗi khi đăng ký. Quản trị viên cần kiểm tra Auth Logs của yêu cầu POST /signup.';
-  if (/error sending confirmation (email|mail)|error sending email/i.test(details)) {
-    message = 'Supabase gặp lỗi khi gửi email xác nhận. Quản trị viên cần kiểm tra SMTP trong Auth Logs.';
-  } else if (/database error saving new user/i.test(details)) {
-    message = 'Supabase gặp lỗi khi lưu tài khoản. Quản trị viên cần kiểm tra Postgres Logs và trigger tạo hồ sơ OT.';
-  } else if (typeof code === 'string' && code.startsWith('hook_')) {
-    message = 'Supabase gặp lỗi ở bước kiểm tra trước khi tạo tài khoản. Quản trị viên cần kiểm tra Auth Hook và Auth Logs.';
-  }
-
-  return message + ' (HTTP ' + response.status + ')' + authRequestReference(response);
-}
 
 function authRequestReference(response) {
   const id = response.headers.get('sb-request-id') ?? response.headers.get('x-request-id');
@@ -160,8 +150,7 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       const code = result?.error_code ?? result?.code;
       const key = Object.hasOwn(errorMessages, result?.message) ? result.message : code;
       const message = Object.hasOwn(errorMessages, key) ? errorMessages[key] : undefined;
-      const emailFailure = path === '/auth/v1/recover' ? recoveryRequestMessage(response, result, code)
-        : path === '/auth/v1/signup' && response.status >= 500 ? signupServerMessage(response, result, code) : undefined;
+      const emailFailure = path === '/auth/v1/recover' ? recoveryRequestMessage(response, result, code) : undefined;
       const error = Error(emailFailure ?? message ?? (response.status === 401
         ? 'Phiên đã hết hạn. Vui lòng đăng nhập lại.'
         : 'Supabase không xử lý được yêu cầu (HTTP ' + response.status + ').'));
@@ -193,20 +182,21 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
     return result;
   }
 
+  async function updatePassword(token, current, code, password, recovery) {
+    const { result } = await request('/rest/v1/rpc/ot_change_password', {
+      method:'POST', token, body: { p_current: current, p_password: password,
+        p_code: recovery && !code ? null : normalizeEmployeeCode(code), p_recovery: recovery }
+    });
+    if (result !== 'ok') {
+      const error = Error(errorMessages[result] || 'Chưa đổi được mật khẩu. Hãy thử lại.');
+      error.code = result;
+      throw error;
+    }
+  }
+
   return {
     get userId() { return session?.id; },
     get expiresAt() { return session?.expiresAt; },
-    async signUp({ email, password, fullName, employeeCode }) {
-      const result = await auth('signup', {
-        email, password, data: { full_name: fullName.trim(), employee_code: normalizeEmployeeCode(employeeCode) }
-      });
-      const identities = result?.identities ?? result?.user?.identities;
-      if (Array.isArray(identities) && !identities.length) {
-        throw Error(errorMessages.email_exists);
-      }
-    },
-    async verify(email, token) { await auth('verify', { email, token, type: 'signup' }, { signIn: true }); },
-    async resend(email) { await auth('resend', { email, type: 'signup' }); },
     async sendPasswordReset(email) { await auth('recover', { email }); },
     async verifyPasswordCode(email, token) {
       const result = await auth('verify', { email, token, type: 'recovery' });
@@ -218,27 +208,16 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       if (!result?.access_token || !result.user?.email) throw Error('Supabase chưa cấp phiên kích hoạt tài khoản.');
       return { token: result.access_token, email: normalizeEmail(result.user.email) };
     },
-    async setPassword(token, password) {
-      await request('/auth/v1/user', { method: 'PUT', token, body: { password } });
-    },
     async signIn(email, password) { await auth('token?grant_type=password', { email, password }, { signIn: true }); },
-    async changePassword(email, currentPassword, password) {
-      const current = currentSession();
-      const result = await auth('token?grant_type=password', { email, password: currentPassword }).catch(error => {
-        if (error.code === 'invalid_credentials') throw Error('Mật khẩu hiện tại không đúng.');
-        throw error;
+    async completeSetup(email, currentPassword, employeeCode, password) {
+      const { result } = await request('/functions/v1/ot-provision-user', {
+        method: 'POST', body: { operation: 'complete', email, currentPassword, password,
+          employeeCode: normalizeEmployeeCode(employeeCode) }
       });
-      const token = result?.access_token;
-      try {
-        if (current !== currentSession() || !token || result.user?.id !== current.id) {
-          throw Error('Không xác minh được mật khẩu của tài khoản đang đăng nhập.');
-        }
-        await request('/auth/v1/user', { method: 'PUT', token, body: { password, current_password: currentPassword } });
-      } finally {
-        if (token && token !== current.token) {
-          await auth('logout?scope=local', undefined, { token }).catch(() => {});
-        }
-      }
+      if (result?.changed !== true) throw Error('Chưa đổi được mật khẩu. Hãy thử lại.');
+    },
+    async changePassword(currentPassword, employeeCode, password) {
+      await updatePassword(currentSession().token, currentPassword, employeeCode, password, false);
     },
     async remindApproval(body) {
       const current = currentSession();
@@ -284,18 +263,8 @@ export function createSupabaseClient(fetcher = globalThis.fetch.bind(globalThis)
       }).catch(missingProvisioning);
       return result === true;
     },
-    async resetPassword(token,password) {
-      const { result: first } = await request('/rest/v1/rpc/ot_validate_first_password',{
-        method:'POST',token,body:{p_password:password}
-      }).catch(missingProvisioning);
-      try {
-        await request('/auth/v1/user',{method:'PUT',token,body:{password}});
-      } catch (error) {
-        if (!first || error.code !== 'same_password') throw error;
-      }
-      if (first) await request('/rest/v1/rpc/ot_finish_first_password',{
-        method:'POST',token,body:{p_password:password}
-      });
+    async resetPassword(token, password, employeeCode) {
+      await updatePassword(token, null, employeeCode, password, true);
     },
     async signOut() {
       clearDrafts();

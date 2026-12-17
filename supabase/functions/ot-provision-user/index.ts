@@ -48,10 +48,21 @@ Deno.serve(async request => {
     return reply(200, { requiresChange: data === true });
   }
 
+  if (input.operation === "complete") {
+    if (typeof input.currentPassword !== "string" || new TextEncoder().encode(input.currentPassword).length > 72
+      || typeof input.employeeCode !== "string" || !/^[0-9]{8}$/.test(input.employeeCode)) return fail(400, "OT_INVALID");
+    const { data, error } = await admin.rpc("ot_complete_setup", {
+      p_email: email, p_current: input.currentPassword, p_password: password, p_code: input.employeeCode,
+    });
+    if (error) return databaseError(error);
+    if (data !== "ok") return fail(data === "OT_PASSWORD_LIMIT" ? 429 : 400, data ?? "OT_INVALID");
+    return reply(200, { changed: true });
+  }
+
   const bearer = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "");
   if (!bearer) return fail(401, "OT_INVITE_AUTH");
   const multiple = input.operation === "create_with_projects";
-  if ((!multiple && input.operation !== "create") || typeof input.fullName !== "string" || typeof input.employeeCode !== "string"
+  if ((!multiple && input.operation !== "create") || typeof input.fullName !== "string"
     || (input.unit != null && typeof input.unit !== "string")) return fail(400, "OT_INVALID");
   const project = input.project ?? null;
   const projects = input.projects;
@@ -60,7 +71,7 @@ Deno.serve(async request => {
   if (multiple) {
     if (!Array.isArray(projects) || projects.some(id => typeof id !== "string" || !uuid.test(id))) return fail(400, "OT_INVALID");
   } else if (project !== null && (typeof project !== "string" || !uuid.test(project))) return fail(400, "OT_INVALID");
-  if (!fullName || fullName.length > 200 || !/^[0-9]{8}$/.test(input.employeeCode) || unit.length > 250) return fail(400, "OT_INVALID");
+  if ([...fullName].length < 2 || fullName.length > 200 || [...password].length < 12 || !/[a-z]/i.test(password) || !/[0-9]/.test(password) || unit.length > 250) return fail(400, "OT_INVALID");
 
   const caller = createClient(url, anonKey, {
     auth,
@@ -71,7 +82,7 @@ Deno.serve(async request => {
 
   const reserve = multiple ? "ot_reserve_provisioned_account_many" : "ot_reserve_provisioned_account";
   const { data: reservation, error: reserveError } = await caller.rpc(reserve, {
-    p_email: email, p_name: fullName, p_employee_code: input.employeeCode,
+    p_email: email, p_name: fullName, p_employee_code: null,
     p_unit: unit, p_password: password,
     ...(multiple ? { p_projects: projects } : { p_project: project }),
   });
@@ -82,7 +93,7 @@ Deno.serve(async request => {
     const { data, error } = await admin.auth.admin.createUser({
       email, email_confirm: true,
       password: "A9!" + crypto.randomUUID() + crypto.randomUUID().slice(0, 12),
-      user_metadata: { full_name: fullName, employee_code: input.employeeCode },
+      user_metadata: { full_name: fullName },
       app_metadata: { ot_provisioning: reservation.reservation_id },
     });
     if (error || !data.user) {

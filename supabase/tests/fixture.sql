@@ -11,8 +11,10 @@ grant usage on schema auth to authenticated, anon;
 
 create table auth.users (
   id uuid primary key, email text not null, email_confirmed_at timestamptz, raw_user_meta_data jsonb not null default '{}',
-  raw_app_meta_data jsonb not null default '{}', encrypted_password text, banned_until timestamptz
+  raw_app_meta_data jsonb not null default '{}', encrypted_password text, banned_until timestamptz, invited_at timestamptz,
+  recovery_token text, recovery_sent_at timestamptz, updated_at timestamptz
 );
+create table auth.one_time_tokens (user_id uuid references auth.users(id), token_type text);
 create table auth.sessions (
   id uuid primary key, user_id uuid not null references auth.users(id), created_at timestamptz not null default now()
 );
