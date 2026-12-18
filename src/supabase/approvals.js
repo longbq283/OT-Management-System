@@ -1,6 +1,6 @@
 import { validUploadYear } from '../import/periods.mjs';
 import { renderYearPicker } from '../ui/ot-year.mjs';
-import { defaultLimit, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=9';
+import { defaultLimit, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=10';
 import { bindAccountSearch, bindMemberPicker, renderMemberPicker } from './member-picker.js?v=5';
 import { esc, hours, option, projectOptions, table } from './ui.mjs?v=2';
 

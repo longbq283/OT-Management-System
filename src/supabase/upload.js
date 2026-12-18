@@ -1,11 +1,11 @@
 import { renderYearPicker } from '../ui/ot-year.mjs';
 import { draftStore } from './drafts.mjs';
-import { dailyQuota, draftPrompt, confirmOverlap } from './quota.js?v=2';
+import { dailyQuota, draftPrompt, confirmOverlap } from './quota.js?v=3';
 import { bindUnitPicker, renderUnitPicker } from '../ui/organization-units.mjs';
 import { readExcel } from '../import/reader.mjs';
 import { cellText, colName, detectPeriod, detectTemplate, FIELD_LABELS, previewSheet } from '../import/engine.mjs';
 import { fromDatabase, periodKey, prepareRows } from './records.mjs';
-import { defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=9';
+import { defaultDays, defaultLimit, durationMinutes, durationValue, monthLegend, monthOptions, renderMonthGrid } from './month-grid.js?v=10';
 import { buildOTReport } from '../domain/reports.mjs';
 import { esc, hours, option, projectOptions, table } from './ui.mjs?v=2';
 
@@ -255,15 +255,17 @@ export function bindUpload(root, state, profile, { action, findPeriod, findCalen
       sheet.innerHTML = `${choosing ? draftPrompt(stored, version, current, quota, requiresApproval) : ''}
         <form id="manual-ot" ${choosing ? 'inert' : ''}>
         <p id="draft-status" role="status" class="account-muted"></p>
-        <div class="manual-unit">${renderUnitPicker({
-          id: 'manual-unit', scope: profile.id, label: 'Đơn vị (Ban/TT)', required: true,
-          selected: draft?.unit ?? (current?.unit || previousUnit || ''),
-          history: snapshot.units ?? entries.filter(entry => entry.employeeId === profile.employee_code).map(entry => entry.unit)
-        })}</div>
-        ${monthLegend()}
-        <p class="account-muted">${editable ? 'Nhập số giờ, ví dụ 1,5 hoặc 1:30. Ô trống tính 0 giờ.'
-          : saved ? 'Bạn có thể nhập nháp trong phiên này và lưu khi kỳ mở.'
-            : 'Kỳ chưa có lịch đã lưu. Bạn có thể nhập nháp trong phiên này và lưu sau khi quản trị viên lưu lịch và mở kỳ.'}</p>
+        <div class="manual-guide">
+          ${renderUnitPicker({
+            id: 'manual-unit', scope: profile.id, label: 'Đơn vị (Ban/TT)', required: true,
+            selected: draft?.unit ?? (current?.unit || previousUnit || ''),
+            history: snapshot.units ?? entries.filter(entry => entry.employeeId === profile.employee_code).map(entry => entry.unit)
+          })}
+          ${monthLegend()}
+          <p class="account-muted">${editable ? 'Nhập số giờ, ví dụ 1,5 hoặc 1:30. Ô trống tính 0 giờ.'
+            : saved ? 'Bạn có thể nhập nháp trong phiên này và lưu khi kỳ mở.'
+              : 'Kỳ chưa có lịch đã lưu. Bạn có thể nhập nháp trong phiên này và lưu sau khi quản trị viên lưu lịch và mở kỳ.'}</p>
+        </div>
         ${current?.source === 'summary' ? '<p class="account-muted">Kỳ này đã có bản tổng hợp. Nếu lưu bảng ngày mới, bản tổng hợp sẽ được thay thế.</p>' : ''}
         ${renderMonthGrid(year, month, types, {
           label: 'Giờ OT tháng ' + month + '/' + year,

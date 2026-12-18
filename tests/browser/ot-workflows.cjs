@@ -17,7 +17,7 @@ const waitReady = page => page.locator('#report-csv:enabled').waitFor();
 async function fullMonth(page, selector, count) {
   const sheet = page.locator(selector+' .month-scroll');
   assert.equal(await sheet.locator('thead th[data-day-type]').count(),count);
-  for (const width of [701,768,1024,1280,1366,1440,1680,1920]) {
+  for (const width of [701,768,1024,1279,1280,1366,1440,1500,1594,1680,1920]) {
     await page.setViewportSize({width,height:900});
     await fits(page);
     assert.ok(await sheet.evaluate(view => {
@@ -25,15 +25,28 @@ async function fullMonth(page, selector, count) {
       const cells = [...view.querySelectorAll('th,td')];
       const days = [...view.querySelectorAll('thead th[data-day-type]')];
       const lines = new Set(days.map(day => day.getBoundingClientRect().top));
-      return lines.size === (view.clientWidth > 1320 ? 1 : 2)
-        && view.scrollWidth <= view.clientWidth + 1 && view.scrollHeight <= view.clientHeight + 1
+      const horizontal = innerWidth >= 1024;
+      const axis = horizontal ? 'left' : 'top';
+      return lines.size === (horizontal ? 1 : days.length)
+        && view.scrollWidth <= view.clientWidth + 1
+        && (horizontal ? view.scrollHeight <= view.clientHeight + 1 : view.scrollHeight > view.clientHeight)
         && cells.every(cell => {
           const rect = cell.getBoundingClientRect();
-          return rect.width > 30 && rect.left >= bounds.left && rect.right <= bounds.right + 1
-            && rect.bottom <= bounds.bottom + 1 && rect.top >= bounds.top;
+          return rect.width >= 26 && rect.left >= bounds.left && rect.right <= bounds.right + 1
+            && (!horizontal || (rect.bottom <= bounds.bottom + 1 && rect.top >= bounds.top));
         }) && [...view.querySelectorAll('tbody tr')].every(row => days.every((day,i) =>
-          Math.abs(day.getBoundingClientRect().left - row.cells[i+1].getBoundingClientRect().left)<1));
+          Math.abs(day.getBoundingClientRect()[axis] - row.cells[i+1].getBoundingClientRect()[axis])<1));
     }), selector + ' · ' + count + ' days at ' + width);
+    if (count === 31) {
+      const last = sheet.locator('input[name=limit]').last();
+      assert.ok(await last.evaluate(input => {
+        const previous = input.value;
+        input.value = '12:30';
+        const fits = input.scrollWidth <= input.clientWidth;
+        input.value = previous;
+        return fits;
+      }), 'Time on day 31 at ' + width);
+    }
   }
 }
 
@@ -130,7 +143,8 @@ async function main() {
     const last = member.getByLabel('Giờ OT ngày 30',{exact:true});
     for (const [width,height] of [[320,640],[844,390],[1280,844],[390,844]]) {
       await member.setViewportSize({width,height});
-      if (width <= 700) await member.locator('#manual-sheet [data-jump="29"]').click();
+      const jump = member.locator('#manual-sheet [data-jump="29"]');
+      if (await jump.isVisible()) await jump.click();
       await fits(member);
       assert.ok(await last.evaluate(input => {
         const view = input.closest('.month-scroll');

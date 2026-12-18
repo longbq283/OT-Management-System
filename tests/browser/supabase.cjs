@@ -339,6 +339,23 @@ async function sleepUntilMessage(page, text) {
   await page.getByText(text, { exact: false }).first().waitFor();
 }
 
+async function checkProvisionLayout(form) {
+  const page = form.page();
+  const original = page.viewportSize();
+  assert.equal(await form.locator('button').count(),1);
+  for (const [width,rows] of [[320,4],[768,2],[1422,1]]) {
+    await page.setViewportSize({width,height:844});
+    const layout = await form.evaluate(el => {
+      const fields = [...el.querySelectorAll('.account-grid input:enabled, .account-grid select')];
+      const boxes = fields.map(field => field.getBoundingClientRect());
+      return [boxes.length,new Set(boxes.map(box => box.top)).size,
+        new Set(boxes.map(box => box.height)).size,el.scrollWidth <= el.clientWidth+1];
+    });
+    assert.deepEqual(layout,[4,rows,1,true], 'Create account at ' + width);
+  }
+  await page.setViewportSize(original);
+}
+
 async function run() {
   const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'],
     { cwd: path.resolve(__dirname, '../..'), stdio: 'ignore' });
@@ -405,6 +422,7 @@ async function run() {
     assert.equal(await operator.locator('#user-invitation [name=code]').count(),0);
     assert.equal(await operator.locator('#admin-send-reset').count(),0);
     const provisionForm = operator.locator('#user-invitation');
+    await checkProvisionLayout(provisionForm);
     const temporary = provisionForm.locator('[name=password]');
     assert.equal(await temporary.inputValue(),'123456');
     await temporary.fill('12345');
@@ -669,8 +687,7 @@ async function run() {
     assert.equal(await projectActivation.locator('[name=code]').count(),0);
     const teamPassword = projectActivation.locator('[name=password]');
     assert.equal(await teamPassword.inputValue(),'123456');
-    await projectActivation.locator('[data-generate-temp]').click();
-    assert.match(await teamPassword.inputValue(),/^[a-f0-9]{20}$/);
+    await checkProvisionLayout(projectActivation);
     await teamPassword.fill('654321');
     await projectActivation.locator('#team-activation-unit').selectOption('Ban QLPTCB');
     assert.equal(await projectActivation.locator('fieldset.provision-projects').isVisible(),true);

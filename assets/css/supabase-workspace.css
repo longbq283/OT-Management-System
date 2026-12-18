@@ -57,7 +57,14 @@
 .workspace-role-options button:hover { background: #edf6f2; }
 .workspace-role-options span { color: #456256; }
 .project-role-state { align-self: center; padding: .3rem .55rem; font-size: .875rem; }
-.manual-unit { max-width: 28rem; }
+#manual-ot { container-type:inline-size; }
+.manual-guide { display:grid; gap:10px 20px; margin-bottom:12px; }
+.manual-guide :is(label,p,.month-legend) { margin:0; }
+.manual-guide [data-unit-custom] { margin-top:8px; }
+@container (min-width:640px) {
+  .manual-guide { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; gap:4px 1rem; }
+  .manual-guide [data-unit-picker] { grid-row:span 2; min-width:0; }
+}
 .manual-review { border-top: 1px solid #dce7e1; margin-top: 1rem; padding-top: .85rem; }
 .manual-review label { margin-top: .7rem; }
 
@@ -220,8 +227,8 @@ body {
 .account-main .workspace-menu [aria-current="true"] { background:white; color:var(--ot-green); box-shadow:0 2px 6px #11382f12; }
 .workspace-menu .project-role-state { font-size:12px; padding:.4rem; }
 [data-workspace-pane] { min-width:0; }
-@media (min-width: 1000px) {
-  #ot-workspace:has(.workspace-menu) { display:grid; grid-template-columns:238px minmax(0,1fr); gap:22px; align-items:start; }
+@media (min-width: 1280px) {
+  #ot-workspace:has(.workspace-menu) { display:grid; grid-template-columns:clamp(190px,15vw,238px) minmax(0,1fr); gap:clamp(12px,1.15vw,22px); align-items:start; }
   .workspace-menu { position:sticky; top:14px; max-height:calc(100dvh - 28px); overflow:auto; }
   .workspace-menu nav { flex-flow:column nowrap; }
   .workspace-menu nav::before { content:attr(aria-label); color:#496a60; padding:6px 12px; font-size:12px; letter-spacing:.07em; text-transform:uppercase; font-weight:700; }
@@ -229,7 +236,7 @@ body {
   .workspace-menu #refresh-ot { margin:0; font-weight:500; }
   .workspace-menu .project-role-state { padding-inline:.8rem; }
 }
-@media (max-width:999px) {
+@media (width < 1280px) {
   .workspace-menu { gap:6px; margin-bottom:12px; }
   .workspace-menu nav { padding:5px; }
   .workspace-menu .project-role-state { order:2; flex:1 0 100%; text-align:center; padding:0; }
@@ -307,6 +314,9 @@ body:has(#logout[hidden]) .account-header { display:none; }
 .account-grid:has(> .ot-year) select:is([name="month"],#approval-review-month) { padding-inline:3px; text-align:center; }
 :is(#manual-scope,#excel-ot,#approval-requests) > .account-grid, #calendar-scope {
   grid-template-columns:minmax(0,2.6fr) minmax(162px,.65fr) minmax(104px,1fr);
+}
+@media (min-width:701px) {
+  #manual-scope > .account-grid { grid-template-columns:minmax(0,calc(50% - .5rem)) minmax(162px,1fr) minmax(104px,1fr); }
 }
 #report-form .account-grid { grid-template-columns:162px 80px minmax(0,1.4fr) 165px minmax(185px,1fr); }
 #report-form .account-actions { margin-bottom:.6rem; }
@@ -442,26 +452,10 @@ body:has(#logout[hidden]) .account-header { display:none; }
   .group-list td:not([data-label])::before { content:none; }
   .group-list td:has([data-remind-group]) button { flex:1; padding:6px; }
 
-  /* Transpose one real table, keeping the same fields, validation and draft. */
   .month-legend { font-size:13px; gap:6px; justify-content:space-between; }
   .month-jumps { gap:4px; }
   .month-jumps span { display:none; }
   .account-main .month-jumps button { padding:0 3px; min-width:44px; flex:1; font-size:13px; }
-  .account-main .month-scroll { overflow:auto; max-height:clamp(210px,65dvh,440px); scroll-padding:68px 0 0; }
-  .account-main .month-sheet, .month-sheet tbody { display:flex; }
-  .month-sheet thead { flex:0 0 16%; }
-  .month-sheet tbody { flex:1; min-width:0; }
-  .month-sheet tr { display:flex; flex-direction:column; flex:1; min-width:0; }
-  .month-sheet tbody tr:last-child { flex:1.35; }
-  .account-main .month-sheet :is(td,th), .account-main .month-sheet th:first-child {
-    flex:none; display:flex; flex-direction:column; justify-content:center; align-items:center;
-    text-align:center; padding:2px; min-width:0; height:54px; overflow-wrap:normal;
-  }
-  .account-main .month-sheet th:first-child { max-width:none; overflow-wrap:anywhere; top:0; left:auto; font-size:12px; line-height:1.2; height:62px; box-shadow:0 2px 3px #203d2814; }
-  .account-main .month-sheet :is(input,select) { font-size:16px; min-height:44px; }
-
-  .month-sheet .approval-logged { width:100%; }
-  .account-main .month-sheet td:has(input[aria-invalid=true]) { background:#ffede8; }
 }
 .account-main :is(.data-list,.group-list) th { white-space:normal; overflow-wrap:normal; }
 .account-main :is(.data-list,.group-list) td { white-space:normal; overflow-wrap:anywhere; }
@@ -552,47 +546,50 @@ body:has(#logout[hidden]) .account-header { display:none; }
 .member-picker-selection:empty { display:none; }
 #admin-account .person-field, #admin-profile .person-field { grid-column:1/-1; }
 
-/* One set of fields, with a second band when a whole month would squeeze the times. */
-@media (min-width:701px) {
+/* Size each month to its own panel, including approval dialogs. */
+.month-layout { container-type:inline-size; min-width:0; }
+@container (width < 900px) {
+  .account-main .month-scroll { overflow:auto; max-height:clamp(210px,65dvh,440px); scroll-padding:68px 0 0; }
+  .account-main .month-sheet, .month-sheet tbody { display:flex; }
+  .month-sheet thead { flex:0 0 16%; }
+  .month-sheet tbody { flex:1; min-width:0; }
+  .month-sheet tr { display:flex; flex-direction:column; flex:1; min-width:0; }
+  .month-sheet tbody tr:last-child { flex:1.35; }
+  .account-main .month-sheet :is(td,th), .account-main .month-sheet th:first-child {
+    flex:none; display:flex; flex-direction:column; justify-content:center; align-items:center;
+    text-align:center; padding:2px; min-width:0; height:54px; overflow-wrap:normal;
+  }
+  .account-main .month-sheet th:first-child { max-width:none; overflow-wrap:anywhere; top:0; left:auto; font-size:12px; line-height:1.2; height:62px; box-shadow:0 2px 3px #203d2814; }
+  .account-main .month-sheet :is(input,select) { font-size:16px; min-height:44px; }
+
+  .month-sheet .approval-logged { width:100%; }
+  .account-main .month-sheet td:has(input[aria-invalid=true]) { background:#ffede8; }
+}
+@container (min-width:900px) {
   .month-jumps { display:none; }
-  .account-main .month-scroll { container-type:inline-size; scroll-padding:0; }
+  .account-main .month-scroll { scroll-padding:0; }
   .account-main .month-sheet { table-layout:fixed; }
-  .account-main .month-sheet :is(th,td) { min-width:0; padding:4px 1px; }
-  .account-main .month-sheet th:first-child { position:static; width:104px; min-width:0; padding:6px 9px; }
-  .account-main .month-sheet :is(input,select) { font-size:13px; width:100%; min-width:0; }
+  .account-main .month-sheet :is(th,td) {
+    min-width:0; padding:4px 1px; font-size:clamp(12px,1.1cqw,14px); line-height:1.35;
+  }
+  .account-main .month-sheet th:first-child {
+    position:static; width:clamp(76px,7.6cqw,104px); min-width:0; padding:6px clamp(4px,.55cqw,9px);
+  }
+  .account-main .month-sheet :is(input,select) {
+    width:100%; min-width:0; font-size:clamp(12px,1.05cqw,15px); border-radius:4px;
+  }
   .account-main .month-sheet select { appearance:none; text-align-last:center; }
   .account-main .month-sheet .approval-logged { padding-inline:0; }
-  @container (max-width: 1320px) {
-    .account-main .month-sheet {
-      --columns:16;
-      display:grid; grid-template-columns:96px repeat(var(--columns),minmax(0,1fr));
-      grid-template-rows:auto auto auto auto auto 10px;
-      background:#f3f7f5;
-    }
-    .account-main .month-sheet:is([data-days="29"],[data-days="30"]) { --columns:15; }
-    .account-main .month-sheet[data-days="28"] { --columns:14; }
-    .month-sheet :is(thead,tbody,tr) { display:contents; }
-    .month-sheet thead tr { --line:1; }
-    .month-sheet tbody tr:nth-child(1) { --line:2; }
-    .month-sheet tbody tr:nth-child(2) { --line:3; }
-    .month-sheet tbody tr:nth-child(3) { --line:4; }
-    .month-sheet tbody tr:nth-child(4) { --line:5; }
-    .month-sheet :is(th,td) { grid-row:var(--line); display:grid; place-items:center; }
-    .month-sheet .later-days { grid-row:calc(var(--line) + 6); }
-    .month-sheet tr::after { content:attr(data-heading); grid-row:calc(var(--line) + 6); }
-    .account-main .month-sheet th:first-child, .month-sheet tr::after {
-      grid-column:1; display:flex; align-items:center; width:auto; padding:6px;
-      border-right:1px solid #ccddd3; border-bottom:1px solid #dce7e1;
-      white-space:normal; background:#e4eee6; box-shadow:none;
-      font-size:13px; font-weight:700; color:#38564a;
-    }
-    .month-sheet thead tr::after, .month-sheet thead .later-days { border-top:1px solid #d0e0d8; }
-    .account-main .month-sheet :is(input,select) { font-size:clamp(12px,1.7cqw,15px); }
+  .account-main .month-sheet input { letter-spacing:-.035em; }
+  .account-main .month-sheet input:focus {
+    position:relative; z-index:1; min-width:4.9ch; font-size:clamp(14px,1.05cqw,15px);
   }
-  @container (max-width:760px) {
-    .account-main .month-sheet { grid-template-columns:75px repeat(var(--columns),minmax(0,1fr)); }
-    .account-main .month-sheet :is(th,td), .account-main .month-sheet tr::after { font-size:12px; padding-inline:1px; }
-  }
+  .account-main .month-sheet td:last-child input:focus { float:right; }
+}
+@container (900px <= width < 1120px) {
+  .account-main .month-sheet :is(th,td) { padding-inline:0; }
+  /* Keep a five-character time such as 12:30 visible even in a 31-day month. */
+  .account-main .month-sheet input:not(:focus) { font-size:clamp(11px,1.1cqw,12px); letter-spacing:-.08em; }
 }
 
 /* Keep editors within reach even with a large roster. */
@@ -634,12 +631,17 @@ body:has(#logout[hidden]) .account-header { display:none; }
     grid-template-columns:minmax(0,1fr);
   }
 }
-.temporary-field { margin-bottom:.8rem; }
-.temporary-field > div { display:flex; align-items:center; gap:6px; }
-.temporary-field input { flex:1; min-width:0; }
-.temporary-field button { padding-inline:8px; }
-.temporary-field label { margin-bottom:6px; }
-.temporary-field [data-generate-temp] { margin-top:6px; width:100%; color:var(--ot-green); }
+/* The unit picker may expose an additional field. Keep the first row aligned. */
+.provision-form { container-type:inline-size; }
+.provision-form .account-grid { grid-template-columns:repeat(4,minmax(0,1fr)); align-items:start; row-gap:0; }
+.provision-form .account-grid > * { grid-column:auto; }
+@container (width < 800px) {
+  .provision-form .account-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@container (width < 480px) {
+  .provision-form .account-grid { grid-template-columns:minmax(0,1fr); }
+  .provision-form .primary { width:100%; }
+}
 /* Prioritise the form and both actions on small phones. */
 @media (max-width:800px) and (max-height:724px) {
   #auth:has(#change-account-password:not([hidden])) .auth-art { display:none; }

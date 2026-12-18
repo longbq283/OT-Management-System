@@ -7,16 +7,11 @@ const labels = { pending: 'Chờ duyệt', active: 'Hoạt động', disabled: '
 
 function renderProvisionForm(id, projects) {
   const activeProjects = projects.filter(project => project.status === 'active');
-  return `<form id="${id}">
+  return `<form id="${id}" class="provision-form">
     <div class="account-grid">
       <label>Họ tên<input name="fullName" maxlength="200" required></label>
       <label>Email BIDV<input name="email" type="email" maxlength="254" required></label>
-      <div class="temporary-field">
-        <label for="${id}-temporary">Mật khẩu tạm</label>
-        <div><input id="${id}-temporary" name="password" type="text" value="123456" minlength="6" maxlength="72" autocomplete="off" required>
-          <button type="button" data-copy-temp>Sao chép</button></div>
-        <button type="button" data-generate-temp>Tạo mật khẩu riêng</button>
-      </div>
+      <label>Mật khẩu tạm<input name="password" type="text" value="123456" minlength="6" maxlength="72" autocomplete="off" required></label>
       ${renderUnitPicker({id:id+'-unit',scope:'provisioned-units',label:'Đơn vị (Ban/TT)'})}
     </div>
     <fieldset class="provision-projects">
@@ -33,30 +28,13 @@ function renderProvisionForm(id, projects) {
 
 function renderProvisionSection(id, projects, { ready = true, extra = '' } = {}) {
   return `<details><summary>Thêm người dùng</summary>
-    ${ready ? `<p>Lần đầu đăng nhập, cán bộ phải nhập mã và đổi mật khẩu. Nếu dùng mật khẩu mặc định, người biết email có thể kích hoạt tài khoản trước cán bộ. Nên tạo mật khẩu riêng và chuyển trực tiếp cho từng người.</p>
+    ${ready ? `<p>Lần đầu đăng nhập, người dùng phải nhập mã cán bộ và đổi mật khẩu. Nên dùng mật khẩu tạm khác nhau để tránh người khác kích hoạt tài khoản trước.</p>
       ${renderProvisionForm(id, projects)}
       ${extra}` : '<p>Chạy tệp 202611260004_user_management.sql trong Supabase SQL Editor, rồi bấm Tải lại dữ liệu.</p>'}
   </details>`;
 }
 
 function bindProvisionForm(form, { action, api, alive, notice, refresh, projectRequired = false }) {
-  const copy = form.querySelector('[data-copy-temp]');
-  form.querySelector('[data-generate-temp]').onclick = () => {
-    form.elements.password.value = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
-    copy.textContent = 'Sao chép';
-    form.elements.password.select();
-  };
-  copy.onclick = async () => {
-    const password = form.elements.password;
-    try {
-      await navigator.clipboard.writeText(password.value);
-      copy.textContent = 'Đã sao chép';
-    } catch {
-      password.select();
-      notice('Hãy sao chép mật khẩu tạm đang được chọn.');
-    }
-  };
-  form.elements.password.oninput = () => { copy.textContent = 'Sao chép'; };
   const unitPicker = bindUnitPicker(form.querySelector('[data-unit-picker] select'),{scope:'provisioned-units'});
   const all = form.querySelector('[data-select-all-projects]');
   const projects = [...form.querySelectorAll('[name=projects]')];
@@ -92,7 +70,6 @@ function bindProvisionForm(form, { action, api, alive, notice, refresh, projectR
       });
       if (!alive()) return;
       form.reset();
-      copy.textContent = 'Sao chép';
       updateSelection();
       if (refresh) await refresh();
       if (alive()) notice('Đã tạo tài khoản. ' + (selectedProjects.length ? 'Đã phân công vào ' + selectedProjects.length + ' dự án. ' : '') +
@@ -149,7 +126,7 @@ export function renderUsers(state) {
         </div>
         <label id="disable-confirm" hidden><input type="checkbox" name="confirmDisable"> Xác nhận khóa quyền truy cập của tài khoản này</label>
       </form>
-    </details>` : '<p>Chưa có tài khoản người dùng. Cán bộ có thể tự đăng ký bằng email BIDV.</p>'}
+    </details>` : '<p>Chưa có tài khoản người dùng. Chọn “Thêm người dùng” để cấp tài khoản.</p>'}
     ${renderProvisionSection('user-invitation', state.projects, { ready:updated, extra:invitationManagement })}
     <details><summary>Phân công dự án</summary>
       ${table(['Dự án', 'Cán bộ', 'Phân công'], state.memberships.map(member => [
